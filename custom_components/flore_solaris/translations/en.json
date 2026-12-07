@@ -1,6 +1,19 @@
 {
+  "selector": {
+    "discovered_address": {"options": {"manual": "Enter an address"}}
+  },
   "config": {
     "step": {
+      "select_tracker": {
+        "title": "Flore Solaris trackers found",
+        "description": "Choose the tracker to add.",
+        "data": {"address": "Tracker"}
+      },
+      "password": {
+        "title": "Protected access",
+        "description": "Enter the web interface password for tracker {address}.",
+        "data": {"password": "Web password"}
+      },
       "user": {
         "title": "Add a Flore Solaris tracker",
         "description": "Enter the local tracker address and its web password if protected access is enabled.",

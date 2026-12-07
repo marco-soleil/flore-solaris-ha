@@ -1,6 +1,19 @@
 {
+  "selector": {
+    "discovered_address": {"options": {"manual": "Saisir une adresse"}}
+  },
   "config": {
     "step": {
+      "select_tracker": {
+        "title": "Traqueurs Flore Solaris détectés",
+        "description": "Choisis le traqueur à ajouter.",
+        "data": {"address": "Traqueur"}
+      },
+      "password": {
+        "title": "Accès protégé",
+        "description": "Saisis le mot de passe de l’interface web du traqueur {address}.",
+        "data": {"password": "Mot de passe web"}
+      },
       "user": {
         "title": "Ajouter ton traqueur Flore Solaris",
         "description": "Indique l’adresse locale du traqueur. Le mot de passe est celui de son interface web, si l’accès protégé est activé.",
