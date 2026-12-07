@@ -4,23 +4,27 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from homeassistant.components.frontend import add_extra_js_url
+from homeassistant.components import frontend, panel_custom
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.const import CONF_PASSWORD, Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.typing import ConfigType
+from homeassistant.util.hass_dict import HassKey
 
-from .const import CONF_ADDRESS, FRONTEND_PATH
+from .const import CONF_ADDRESS, DOMAIN, FRONTEND_PATH
 from .coordinator import TrackerConfigEntry, TrackerCoordinator, create_client
 
 PLATFORMS = [Platform.SENSOR]
+FRONTEND_MODULE = f"{FRONTEND_PATH}/flore-solaris-card.js?v=0.1.2"
+LOADED_ENTRIES: HassKey[set[str]] = HassKey(f"{DOMAIN}_loaded_entries")
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     """Register the bundled dashboard card once for all trackers."""
     folder = str(Path(__file__).parent / "frontend")
     await hass.http.async_register_static_paths([StaticPathConfig(FRONTEND_PATH, folder, False)])
-    add_extra_js_url(hass, f"{FRONTEND_PATH}/flore-solaris-card.js?v=0.1.0")
+    frontend.add_extra_js_url(hass, FRONTEND_MODULE)
+    hass.data[LOADED_ENTRIES] = set()
     return True
 
 
@@ -31,9 +35,27 @@ async def async_setup_entry(hass: HomeAssistant, entry: TrackerConfigEntry) -> b
     await coordinator.async_config_entry_first_refresh()
     entry.runtime_data = coordinator
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+
+    loaded_entries = hass.data[LOADED_ENTRIES]
+    if not loaded_entries:
+        await panel_custom.async_register_panel(
+            hass,
+            frontend_url_path=DOMAIN,
+            webcomponent_name="flore-solaris-panel",
+            sidebar_title="Flore Solaris",
+            sidebar_icon="mdi:solar-power",
+            module_url=FRONTEND_MODULE,
+        )
+    loaded_entries.add(entry.entry_id)
     return True
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: TrackerConfigEntry) -> bool:
     """Unload the tracker and stop polling."""
-    return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    if not await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
+        return False
+    loaded_entries = hass.data[LOADED_ENTRIES]
+    loaded_entries.discard(entry.entry_id)
+    if not loaded_entries:
+        frontend.async_remove_panel(hass, DOMAIN)
+    return True

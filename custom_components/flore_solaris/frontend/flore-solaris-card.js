@@ -10,6 +10,7 @@ const TYPES = {
 const format = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 2 });
 const displayAngle = value => Number.isFinite(value) ? `${format.format(value)}°` : "—";
 const isTracker = state => state?.attributes?.flore_solaris === true;
+const trackerStates = hass => Object.values(hass?.states ?? {}).filter(isTracker);
 const configuredEntity = hass => Object.values(hass?.states ?? {}).find(isTracker)?.entity_id;
 const shortHost = name => name.replace(/^Flore Solaris · /, "Traqueur · ");
 
@@ -31,6 +32,8 @@ template.innerHTML = `
   [hidden] { display: none !important; }
   ha-card { display: block; overflow: hidden; background: var(--surface); }
   header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 14px 18px; }
+  .heading, .controls { display: flex; align-items: center; gap: 8px; }
+  .controls { flex-wrap: wrap; }
   h2 { margin: 0; font-size: 22px; font-weight: 650; letter-spacing: -.025em; }
   .subtitle, .status { color: var(--quiet); font-size: 13px; }
   .subtitle { margin: 2px 0 0; }
@@ -66,8 +69,8 @@ template.innerHTML = `
 </style>
 <ha-card>
   <header>
-    <div><h2>Flore Solaris</h2><p class="subtitle"></p></div>
-    <span class="status"></span>
+    <div class="heading"><slot name="menu"></slot><div><h2>Flore Solaris</h2><p class="subtitle"></p></div></div>
+    <div class="controls"><slot name="tracker"></slot><span class="status"></span></div>
   </header>
   <div class="stage">
     <canvas role="img" aria-label="Modèle 3D du traqueur solaire"></canvas>
@@ -252,7 +255,7 @@ class FloreSolarisCardEditor extends HTMLElement {
   set hass(hass) { this._hass = hass; this._render(); }
 
   _render() {
-    const trackers = Object.values(this._hass?.states ?? {}).filter(isTracker);
+    const trackers = trackerStates(this._hass);
     const current = this._config?.entity || "";
     const options = [["", "Traqueur automatique"]];
     for (const tracker of trackers) {
@@ -270,9 +273,58 @@ class FloreSolarisCardEditor extends HTMLElement {
   }
 }
 
+class FloreSolarisPanel extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" }).innerHTML = `
+      <style>
+        :host { display: block; }
+        main { box-sizing: border-box; max-width: 1200px; margin: auto; padding: clamp(8px, 2vw, 24px); }
+        select { min-height: 40px; max-width: 100%; padding: 4px 8px; border: 1px solid var(--divider-color);
+          border-radius: 6px; background: var(--card-background-color); color: var(--primary-text-color); font: inherit; }
+      </style>
+      <main>
+        <flore-solaris-card>
+          <ha-menu-button slot="menu"></ha-menu-button>
+          <select slot="tracker" aria-label="Traqueur Flore Solaris" hidden></select>
+        </flore-solaris-card>
+      </main>`;
+    this._card = this.shadowRoot.querySelector("flore-solaris-card");
+    this._select = this.shadowRoot.querySelector("select");
+    this._entity = "";
+    this._card.setConfig({});
+    this._select.addEventListener("change", () => this._setTracker(this._select.value));
+  }
+
+  set hass(hass) {
+    const trackers = trackerStates(hass);
+    const options = trackers.map(tracker => [
+      tracker.entity_id,
+      tracker.attributes.friendly_name ?? tracker.entity_id,
+    ]);
+    const signature = JSON.stringify(options);
+    if (signature !== this._signature) {
+      this._signature = signature;
+      this._select.replaceChildren(...options.map(([value, name]) => new Option(name, value)));
+      this._select.hidden = options.length <= 1;
+      if (!trackers.some(tracker => tracker.entity_id === this._entity)) {
+        this._setTracker(trackers[0]?.entity_id ?? "");
+      }
+      this._select.value = this._entity;
+    }
+    this._card.hass = hass;
+  }
+
+  _setTracker(entity) {
+    this._entity = entity;
+    this._card.setConfig({ entity });
+  }
+}
+
 if (!customElements.get("flore-solaris-card")) {
   customElements.define("flore-solaris-card", FloreSolarisCard);
   customElements.define("flore-solaris-card-editor", FloreSolarisCardEditor);
+  customElements.define("flore-solaris-panel", FloreSolarisPanel);
   window.customCards = window.customCards || [];
   window.customCards.push({
     type: "flore-solaris-card",
