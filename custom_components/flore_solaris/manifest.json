@@ -1,0 +1,12 @@
+{
+  "domain": "flore_solaris",
+  "name": "Flore Solaris",
+  "codeowners": ["@marco-soleil"],
+  "config_flow": true,
+  "dependencies": ["frontend", "http"],
+  "documentation": "https://github.com/marco-soleil/flore-solaris-ha",
+  "integration_type": "device",
+  "iot_class": "local_polling",
+  "issue_tracker": "https://github.com/marco-soleil/flore-solaris-ha/issues",
+  "version": "0.1.0"
+}

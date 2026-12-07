@@ -1,0 +1,177 @@
+"""Read the same JSON endpoints as the tracker interface."""
+
+from __future__ import annotations
+
+from hashlib import sha256
+import math
+from typing import Any
+from urllib.parse import urlsplit
+
+from aiohttp import ClientError, ClientSession, ClientTimeout
+
+
+class TrackerError(Exception):
+    """The tracker did not return usable data."""
+
+
+class TrackerAuthError(TrackerError):
+    """The tracker requires a valid web password."""
+
+
+def normalize_address(address: str) -> str:
+    """Accept an address or an HTTP URL pointing to the tracker root."""
+    address = address.strip()
+    if not address or any(char.isspace() for char in address):
+        raise ValueError("Invalid address")
+    if "://" not in address:
+        address = f"http://{address}"
+    parsed = urlsplit(address)
+    if (
+        parsed.scheme not in ("http", "https")
+        or not parsed.hostname
+        or parsed.username is not None
+        or parsed.password is not None
+        or parsed.path not in ("", "/")
+        or parsed.query
+        or parsed.fragment
+    ):
+        raise ValueError("Invalid address")
+    hostname = parsed.hostname
+    if ":" in hostname:
+        hostname = f"[{hostname}]"
+    return f"{parsed.scheme}://{hostname}" + (f":{parsed.port}" if parsed.port else "")
+
+
+def _number(value: Any) -> float | None:
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        number = float(value)
+    except (ValueError, TypeError, OverflowError):
+        return None
+    return number if math.isfinite(number) else None
+
+
+def _angle(value: Any, *, azimuth: bool = False) -> float | None:
+    number = _number(value)
+    if number is None:
+        return None
+    if azimuth:
+        return number % 360
+    return number if -90 <= number <= 90 else None
+
+
+def _flag(value: Any) -> bool:
+    return value in (1, "1", True, "ON")
+
+
+def normalize_snapshot(
+    motors: dict[str, Any], sensors: dict[str, Any], live: dict[str, Any]
+) -> dict[str, Any]:
+    """Normalize strings, values and optional features published by the tracker."""
+    track_az = _angle(live.get("trackAz"), azimuth=True)
+    track_el = _angle(live.get("trackEl"))
+    if track_az is None or track_el is None:
+        raise TrackerError("Position du traqueur absente ou invalide")
+
+    raw_limits = live.get("FinDeCourse")
+    limits = raw_limits.split("|") if isinstance(raw_limits, str) else []
+    kinds = ("chrono", "wired", "wired", "hall")
+    stop_modes = {}
+    for axis, key in (("horizontal", "FdcTypeH"), ("vertical", "FdcTypeV")):
+        kind = _number(motors.get(key))
+        stop_modes[axis] = kinds[int(kind)] if kind in range(len(kinds)) else "unknown"
+    endstops = {}
+    for index, direction in enumerate(("east", "west", "north", "south")):
+        axis = "horizontal" if index < 2 else "vertical"
+        active = limits[index] == "1" if len(limits) == 4 and limits[index] in ("0", "1") else None
+        endstops[direction] = {
+            "mode": stop_modes[axis],
+            "active": active if stop_modes[axis] != "chrono" else None,
+        }
+
+    wind = _number(live.get("VitesseVent"))
+    wind_config = _number(sensors.get("ConfigurationVent"))
+    message = live.get("MessageText")
+    solar_valid = not _number(live.get("CalculsCoordSoleil_OK"))
+    return {
+        "tracker_azimuth": track_az,
+        "tracker_elevation": track_el,
+        "sun_azimuth": _angle(live.get("sunAz"), azimuth=True) if solar_valid else None,
+        "sun_elevation": _angle(live.get("sunEl")) if solar_valid else None,
+        "tracking_type": {1: "separate", 2: "vertical", 3: "horizontal", 4: "combined"}.get(
+            _number(motors.get("TypeDeSuivi")), "unknown"
+        ),
+        "endstops": endstops,
+        "wind": wind,
+        "wind_source": "local" if wind_config == 1 else "master" if wind_config == 3 else None,
+        "temperature": _number(live.get("TemperatureC")),
+        "humidity": _number(live.get("Humidite")),
+        "voltage": _number(live.get("U_Batt_Corrige")),
+        "automatic": _flag(live.get("ModeAuto", motors.get("ModeAuto"))),
+        "safety": bool(_number(live.get("Secu"))),
+        "alarm": bool(_number(live.get("Alerte"))),
+        "moving": bool(_number(live.get("EtatMoteur"))),
+        "message": message if isinstance(message, str) else "",
+    }
+
+
+class TrackerClient:
+    """Local tracker client, with the login used by the built-in web interface."""
+
+    def __init__(self, session: ClientSession, address: str, password: str = "") -> None:
+        self.session = session
+        self.address = normalize_address(address)
+        self.password = password
+
+    async def _login(self) -> None:
+        if not self.password:
+            raise TrackerAuthError("Mot de passe web requis")
+        digest = sha256(self.password.encode("utf-8")).hexdigest()
+        async with self.session.post(
+            f"{self.address}/login",
+            data={"hash": digest},
+            allow_redirects=False,
+            timeout=ClientTimeout(total=4),
+        ) as response:
+            if response.status != 302 or "auth" not in response.cookies:
+                raise TrackerAuthError("Mot de passe web refusé")
+
+    async def get_json(self, path: str) -> dict[str, Any]:
+        """Read a route, renewing the HTTP session once if it has expired."""
+        try:
+            for attempt in range(2):
+                async with self.session.get(
+                    f"{self.address}/{path}",
+                    allow_redirects=False,
+                    timeout=ClientTimeout(total=4),
+                ) as response:
+                    if response.status == 200:
+                        data = await response.json(content_type=None)
+                        if not isinstance(data, dict):
+                            raise TrackerError(f"{path} ne contient pas un objet JSON")
+                        return data
+                    location = urlsplit(response.headers.get("Location", ""))
+                    login_required = response.status in (401, 403) or (
+                        response.status == 302 and location.path == "/login"
+                    )
+                    if not login_required:
+                        raise TrackerError(f"{path} : HTTP {response.status}")
+                if attempt == 0:
+                    await self._login()
+        except (ClientError, TimeoutError, ValueError) as err:
+            raise TrackerError(f"Lecture de {path} impossible") from err
+        raise TrackerAuthError("Session web refusée")
+
+    async def read_configuration(self) -> tuple[dict[str, Any], dict[str, Any]]:
+        return await self.get_json("data_moteurs.json"), await self.get_json("data_capteurs.json")
+
+    async def read_live(self) -> dict[str, Any]:
+        return await self.get_json("data_sun_live.json")
+
+    async def read_identity(self) -> str:
+        data = await self.get_json("data_stats_static.json")
+        device_id = data.get("ESP_ID")
+        if not isinstance(device_id, str) or not device_id.strip():
+            return self.address
+        return device_id.lower().strip()

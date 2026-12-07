@@ -1,0 +1,31 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Ajouter ton traqueur Flore Solaris",
+        "description": "Indique l’adresse locale du traqueur. Le mot de passe est celui de son interface web, si l’accès protégé est activé.",
+        "data": {"address": "Adresse du traqueur", "password": "Mot de passe web"}
+      },
+      "reconfigure": {
+        "title": "Modifier la connexion au traqueur",
+        "description": "Renseigne l’adresse et le mot de passe actuels du même traqueur.",
+        "data": {"address": "Adresse du traqueur", "password": "Mot de passe web"}
+      },
+      "reauth_confirm": {
+        "title": "Reconnecter le traqueur",
+        "data": {"password": "Mot de passe web"}
+      }
+    },
+    "error": {
+      "invalid_address": "Renseigne une adresse locale ou une URL HTTP valide.",
+      "cannot_connect": "Le traqueur ne répond pas avec des données Flore Solaris utilisables.",
+      "invalid_auth": "Le traqueur demande un mot de passe web valide."
+    },
+    "abort": {
+      "already_configured": "Ce traqueur est déjà ajouté.",
+      "wrong_tracker": "Cette adresse correspond à un autre traqueur.",
+      "reauth_successful": "Connexion rétablie.",
+      "reconfigure_successful": "Connexion mise à jour."
+    }
+  }
+}

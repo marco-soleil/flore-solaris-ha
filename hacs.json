@@ -1,0 +1,7 @@
+{
+  "name": "Flore Solaris",
+  "homeassistant": "2026.11.0",
+  "zip_release": true,
+  "filename": "flore_solaris.zip",
+  "render_readme": true
+}

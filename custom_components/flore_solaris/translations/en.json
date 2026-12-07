@@ -1,0 +1,31 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Add a Flore Solaris tracker",
+        "description": "Enter the local tracker address and its web password if protected access is enabled.",
+        "data": {"address": "Tracker address", "password": "Web password"}
+      },
+      "reconfigure": {
+        "title": "Update the tracker connection",
+        "description": "Enter the current address and web password of the same tracker.",
+        "data": {"address": "Tracker address", "password": "Web password"}
+      },
+      "reauth_confirm": {
+        "title": "Reconnect the tracker",
+        "data": {"password": "Web password"}
+      }
+    },
+    "error": {
+      "invalid_address": "Enter a valid local address or HTTP URL.",
+      "cannot_connect": "The tracker did not return usable Flore Solaris data.",
+      "invalid_auth": "The tracker requires a valid web password."
+    },
+    "abort": {
+      "already_configured": "This tracker is already installed.",
+      "wrong_tracker": "This address belongs to another tracker.",
+      "reauth_successful": "The tracker has been reconnected.",
+      "reconfigure_successful": "The tracker connection has been updated."
+    }
+  }
+}
