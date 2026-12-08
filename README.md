@@ -1,6 +1,6 @@
 # Flore Solaris pour Home Assistant
 
-Une carte 3D pour suivre un traqueur solaire Flore Solaris. Elle affiche la position du panneau, celle du soleil, l’ombre au sol, les fins de course et les mesures disponibles.
+Une carte 3D pour suivre un traqueur solaire Flore Solaris ou un modèle déjà relié à Home Assistant. Elle affiche la position du panneau, celle du soleil, l’ombre au sol, les fins de course et les mesures disponibles.
 
 ## Installation
 
@@ -13,13 +13,23 @@ Une carte 3D pour suivre un traqueur solaire Flore Solaris. Elle affiche la posi
 
 ## Configuration
 
-1. Configure l’intégration et sélectionne ton traqueur dans la liste des appareils détectés. Si besoin, saisis son adresse locale. Renseigne son mot de passe web si son interface est protégée.
+1. Configure l’intégration. Pour un Flore Solaris, sélectionne l’appareil détecté ou saisis son adresse locale. Renseigne son mot de passe web si son interface est protégée. Pour un autre modèle, choisis **Autre traqueur**.
 2. Ouvre **Flore Solaris** dans le menu latéral pour afficher la page 3D. Si plusieurs traqueurs sont connectés, sélectionne celui que tu veux afficher en haut de la page.
 
 La carte **Flore Solaris** peut aussi être ajoutée à un tableau de bord existant.
 
+### Autre traqueur
+
+Sélectionne les entités Home Assistant qui donnent l’azimut et l’inclinaison réels des panneaux. Elles peuvent venir de MQTT, d’ESPHome, de Modbus ou de toute autre intégration. Choisis si le capteur indique 0° panneau à plat ou à la verticale. Une course exprimée en pourcentage doit d’abord être convertie en angle avec une entité étalonnée.
+
+Le vent, la température, l’humidité, la tension, les fins de course et les états de fonctionnement sont facultatifs. Par défaut, la position du soleil provient de l’entité `sun.sun`. Le formulaire **Reconfigurer** permet de modifier les entités sélectionnées.
+
+### Affichage
+
 Fais glisser la scène pour tourner autour du traqueur. Les boutons **Face panneaux** et **Dos panneaux** alignent la caméra sur sa position. La flèche verte de la boussole indique la direction des panneaux et le point orange indique celle du soleil.
 
-Le ciel et l’éclairage du paysage suivent la hauteur du soleil fournie par le traqueur. La position de la Lune est estimée à partir du lieu configuré dans Home Assistant et de l’heure du navigateur.
+Le ciel et l’éclairage du paysage suivent la hauteur du soleil. La position de la Lune est estimée à partir du lieu configuré dans Home Assistant et de l’heure du navigateur.
 
-L’intégration lit les données existantes par HTTP sur le réseau local. Le modèle mécanique représente un traqueur à axes séparés. L’affichage 3D utilise WebGL.
+Les conditions d’une entité météo de Home Assistant modifient le ciel. La section **Météo locale** compare le vent, la température et l’humidité fournis par cette source avec les mesures du traqueur. Si plusieurs sources sont disponibles, choisis celle du site dans la page Flore Solaris ou dans l’éditeur de la carte.
+
+L’intégration lit un Flore Solaris par HTTP sur le réseau local et les autres modèles via leurs entités existantes dans Home Assistant. Le modèle 3D représente une mécanique à deux axes séparés. L’affichage utilise WebGL.

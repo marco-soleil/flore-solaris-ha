@@ -1,21 +1,62 @@
-"""Configure an existing Flore Solaris tracker from Home Assistant."""
+"""Configure a tracker over local HTTP or from Home Assistant entities."""
 
 from urllib.parse import urlsplit
 
+import probatio
 import voluptuous as vol
 
 from homeassistant import config_entries
-from homeassistant.const import CONF_PASSWORD
-from homeassistant.helpers.selector import SelectSelector, TextSelector
+from homeassistant.const import CONF_NAME, CONF_PASSWORD, STATE_UNAVAILABLE, STATE_UNKNOWN
+from homeassistant.data_entry_flow import section
+from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.selector import EntitySelector, SelectSelector, TextSelector
 
 from .api import TrackerAuthError, TrackerError, normalize_address, normalize_snapshot
-from .const import CONF_ADDRESS, DOMAIN
+from .const import (
+    CONF_ADDRESS,
+    CONF_ELEVATION_REFERENCE,
+    CONF_ENTITIES,
+    CONF_TRACKER_AZIMUTH,
+    CONF_TRACKER_ELEVATION,
+    CONF_TRACKING_TYPE,
+    DOMAIN,
+    ELEVATION_FROM_FLAT,
+    ELEVATION_FROM_VERTICAL,
+    ENDSTOP_DIRECTIONS,
+    MEASUREMENT_FIELDS,
+)
 from .coordinator import TrackerConfigEntry, create_client
 from .discovery import async_discover_trackers
+from .entity_tracker import read_angle
+
+DEFAULT_TRACKER_NAME = "Traqueur solaire"
+POSITION_FIELDS = (CONF_TRACKER_AZIMUTH, CONF_TRACKER_ELEVATION)
+NUMERIC_ENTITIES = EntitySelector({"filter": {"domain": ["sensor", "number", "input_number"]}})
+BINARY_ENTITIES = EntitySelector({"filter": {"domain": "binary_sensor"}})
+EXTRA_FIELDS = {
+    **{field: NUMERIC_ENTITIES for field in ("sun_azimuth", "sun_elevation", *MEASUREMENT_FIELDS)},
+    **{f"endstop_{direction}": BINARY_ENTITIES for direction in ENDSTOP_DIRECTIONS},
+    **{field: BINARY_ENTITIES for field in ("moving", "automatic", "safety", "alarm")},
+}
+OTHER_TRACKER_SCHEMA = probatio.Schema({
+    probatio.Optional(CONF_NAME, default=DEFAULT_TRACKER_NAME): TextSelector(),
+    probatio.Required(CONF_TRACKER_AZIMUTH): NUMERIC_ENTITIES,
+    probatio.Required(CONF_TRACKER_ELEVATION): NUMERIC_ENTITIES,
+    probatio.Required(CONF_ELEVATION_REFERENCE, default=ELEVATION_FROM_VERTICAL): SelectSelector({
+        "options": [ELEVATION_FROM_VERTICAL, ELEVATION_FROM_FLAT], "translation_key": "elevation_reference",
+    }),
+    probatio.Required(CONF_TRACKING_TYPE, default="separate"): SelectSelector({
+        "options": ["separate", "combined", "horizontal", "vertical"], "translation_key": "tracking_type",
+    }),
+    probatio.Optional("optional"): section(
+        probatio.Schema({probatio.Optional(key): selector for key, selector in EXTRA_FIELDS.items()}),
+        {"collapsed": True},
+    ),
+})
 
 
 class FloreSolarisConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
-    """Discover a tracker and check its existing web interface."""
+    """Discover a tracker or map a set of Home Assistant entities."""
 
     VERSION = 1
     _pending_address: str
@@ -23,7 +64,7 @@ class FloreSolarisConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     async def async_step_user(self, user_input=None):
         if user_input is None:
             configured = self.hass.config_entries.async_entries(DOMAIN)
-            addresses = {entry.data[CONF_ADDRESS] for entry in configured}
+            addresses = {entry.data[CONF_ADDRESS] for entry in configured if CONF_ADDRESS in entry.data}
             device_ids = {entry.unique_id for entry in configured if entry.unique_id}
             discovered = await async_discover_trackers(self.hass)
             trackers = [
@@ -37,6 +78,7 @@ class FloreSolarisConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     for address in trackers
                 ]
                 options.append({"value": "manual", "label": "IP / URL"})
+                options.append({"value": "other", "label": "Autre traqueur"})
                 field = (
                     vol.Required(CONF_ADDRESS, default=trackers[0])
                     if len(trackers) == 1
@@ -51,24 +93,99 @@ class FloreSolarisConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     step_id="select_tracker",
                     data_schema=vol.Schema({field: selector}),
                 )
+            return await self.async_step_choose_type()
         return await self._form("user", user_input)
+
+    async def async_step_choose_type(self, user_input=None):
+        return self.async_show_menu(step_id="choose_type", menu_options=["manual", "other"])
 
     async def async_step_select_tracker(self, user_input):
         if user_input[CONF_ADDRESS] == "manual":
-            return await self._form("user", None)
+            return await self.async_step_manual()
+        if user_input[CONF_ADDRESS] == "other":
+            return await self.async_step_other()
         return await self._form("user", user_input)
+
+    async def async_step_manual(self, user_input=None):
+        return await self._form("user", user_input)
+
+    async def async_step_other(self, user_input=None):
+        entry = self._get_reconfigure_entry() if self.source == config_entries.SOURCE_RECONFIGURE else None
+        return await self._entity_form(user_input, entry)
 
     async def async_step_password(self, user_input=None):
         return await self._form("password", user_input, address=self._pending_address)
 
     async def async_step_reconfigure(self, user_input=None):
-        return await self._form("reconfigure", user_input, self._get_reconfigure_entry())
+        entry = self._get_reconfigure_entry()
+        if CONF_ENTITIES in entry.data:
+            return await self.async_step_other(user_input)
+        return await self._form("reconfigure", user_input, entry)
 
     async def async_step_reauth(self, entry_data):
         return await self.async_step_reauth_confirm()
 
     async def async_step_reauth_confirm(self, user_input=None):
         return await self._form("reauth_confirm", user_input, self._get_reauth_entry())
+
+    async def _entity_form(self, user_input: dict | None, entry: TrackerConfigEntry | None = None):
+        registry = er.async_get(self.hass)
+        errors: dict[str, str] = {}
+        suggested = user_input or {}
+        if user_input is not None:
+            entities = {}
+            inputs = {field: user_input[field] for field in POSITION_FIELDS}
+            inputs.update(user_input.get("optional", {}))
+            for key, reference in inputs.items():
+                entity_id = er.async_resolve_entity_id(registry, reference)
+                registered = registry.async_get(entity_id) if entity_id is not None else None
+                state = self.hass.states.get(entity_id) if entity_id is not None else None
+                if entity_id is None or (registered is None and state is None):
+                    errors[key] = "unknown_input"
+                    continue
+                if key in POSITION_FIELDS and state and state.state not in (STATE_UNAVAILABLE, STATE_UNKNOWN):
+                    azimuth = key == CONF_TRACKER_AZIMUTH
+                    from_flat = not azimuth and user_input[CONF_ELEVATION_REFERENCE] == ELEVATION_FROM_FLAT
+                    if read_angle(state, azimuth=azimuth, from_flat=from_flat) is None:
+                        errors[key] = "invalid_angle"
+                entities[key] = registered.id if registered is not None else entity_id
+            if not errors:
+                azimuth, elevation = (entities[field] for field in POSITION_FIELDS)
+                if azimuth == elevation:
+                    errors[CONF_TRACKER_ELEVATION] = "same_input"
+                else:
+                    unique_id = f"entities:{azimuth}:{elevation}"
+                    await self.async_set_unique_id(unique_id)
+                    existing = self.hass.config_entries.async_entry_for_domain_unique_id(DOMAIN, unique_id)
+                    if existing and (entry is None or existing.entry_id != entry.entry_id):
+                        return self.async_abort(reason="already_configured")
+                    title = user_input.get(CONF_NAME, "").strip() or DEFAULT_TRACKER_NAME
+                    data = {
+                        CONF_ENTITIES: entities,
+                        CONF_TRACKING_TYPE: user_input[CONF_TRACKING_TYPE],
+                        CONF_ELEVATION_REFERENCE: user_input[CONF_ELEVATION_REFERENCE],
+                    }
+                    if entry:
+                        return self.async_update_reload_and_abort(entry, title=title, unique_id=unique_id, data=data)
+                    return self.async_create_entry(title=title, data=data)
+        elif entry:
+            sources = {
+                key: entity_id
+                for key, reference in entry.data[CONF_ENTITIES].items()
+                if (entity_id := er.async_resolve_entity_id(registry, reference)) is not None
+            }
+            suggested = {
+                CONF_NAME: entry.title,
+                CONF_TRACKING_TYPE: entry.data[CONF_TRACKING_TYPE],
+                CONF_ELEVATION_REFERENCE: entry.data[CONF_ELEVATION_REFERENCE],
+                "optional": {key: value for key, value in sources.items() if key not in POSITION_FIELDS},
+                **{key: value for key, value in sources.items() if key in POSITION_FIELDS},
+            }
+        return self.async_show_form(
+            step_id="other",
+            data_schema=self.add_suggested_values_to_schema(OTHER_TRACKER_SCHEMA, suggested),
+            errors=errors,
+        )
 
     async def _form(
         self,

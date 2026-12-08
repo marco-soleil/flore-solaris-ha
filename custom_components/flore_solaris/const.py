@@ -3,5 +3,15 @@
 DOMAIN = "flore_solaris"
 FRONTEND_PATH = "/flore_solaris_local"
 CONF_ADDRESS = "address"
+CONF_ENTITIES = "entities"
+CONF_TRACKER_AZIMUTH = "tracker_azimuth"
+CONF_TRACKER_ELEVATION = "tracker_elevation"
+CONF_TRACKING_TYPE = "tracking_type"
+CONF_ELEVATION_REFERENCE = "elevation_reference"
+ELEVATION_FROM_FLAT = "from_flat"
+ELEVATION_FROM_VERTICAL = "from_vertical"
+SUN_ENTITY = "sun.sun"
+ENDSTOP_DIRECTIONS = ("east", "west", "north", "south")
+MEASUREMENT_FIELDS = ("wind", "temperature", "humidity", "voltage")
 POLL_SECONDS = 2
 CONFIG_REFRESH_SECONDS = 120

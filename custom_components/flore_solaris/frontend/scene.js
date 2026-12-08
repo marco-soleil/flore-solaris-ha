@@ -86,7 +86,9 @@ export function createSolarScene(canvas, { markers, compass, views }) {
   const gl = canvas.getContext("webgl", { alpha: false, antialias: true, stencil: true });
   if (!gl) return null;
   const cameraUniforms = ["horizontal", "vertical", "camera", "eye", "projection"];
-  const sky = makeProgram(gl, SKY_VERTEX, SKY_FRAGMENT, [...cameraUniforms, "sun", "moon", "meteor", "solarElevation", "clock"]);
+  const sky = makeProgram(gl, SKY_VERTEX, SKY_FRAGMENT, [
+    ...cameraUniforms, "sun", "moon", "meteor", "solarElevation", "clock", "weather", "weatherWind",
+  ]);
   const tracker = makeProgram(gl, TRACKER_VERTEX, TRACKER_FRAGMENT, [
     ...cameraUniforms, "offset", "rotation", "shadowPass", "shadowSlope", "shadowOpacity", "lighting",
   ]);
@@ -112,6 +114,7 @@ export function createSolarScene(canvas, { markers, compass, views }) {
   const sunNeedle = compass.querySelector(".compass-sun");
   const headingLabel = compass.querySelector(".compass-heading");
   let pose, segment, sampleTime, angles, endstopPoints, transforms;
+  let weather = null;
   let selectedView = views.find(button => button.getAttribute("aria-pressed") === "true")?.dataset.view;
   let yaw = 0, pitch = VIEWS.front.pitch, cameraTransition, cameraNeedsPreset = true;
   let latitude, longitude, nextMoonUpdate = 0, moon = [0, 0, -1];
@@ -216,7 +219,12 @@ export function createSolarScene(canvas, { markers, compass, views }) {
     gl.uniform3fv(sky.uniform.moon, moon);
     gl.uniform1f(sky.uniform.solarElevation, elevation);
     gl.uniform1f(sky.uniform.clock, reducedMotion.matches ? 0 : (time % 1000000) / 1000);
-    gl.uniform3fv(sky.uniform.meteor, meteorPosition(time, elevation < -9));
+    const { clouds = 0.22, fog = 0, rain = 0, snow = 0, windBearing, windKmh = 0 } = weather ?? {};
+    const wind = Number.isFinite(windBearing)
+      ? Math.sin(degrees(windBearing - yaw)) * clamp(windKmh / 55, 0, 1) : 0;
+    gl.uniform4f(sky.uniform.weather, clouds, fog, rain, snow);
+    gl.uniform1f(sky.uniform.weatherWind, wind);
+    gl.uniform3fv(sky.uniform.meteor, meteorPosition(time, elevation < -9 && clouds < 0.9 && fog < 0.7));
     gl.disable(gl.DEPTH_TEST);
     gl.bindBuffer(gl.ARRAY_BUFFER, skyBuffer);
     gl.enableVertexAttribArray(sky.position);
@@ -237,7 +245,8 @@ export function createSolarScene(canvas, { markers, compass, views }) {
       gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
       gl.uniform1i(tracker.uniform.shadowPass, true);
       gl.uniform2f(tracker.uniform.shadowSlope, sun[0] / sun[2], sun[1] / sun[2]);
-      gl.uniform1f(tracker.uniform.shadowOpacity, 0.32 * clamp(elevation / 10, 0, 1));
+      const shade = (1 - 0.85 * (weather?.clouds ?? 0)) * (1 - 0.65 * (weather?.fog ?? 0));
+      gl.uniform1f(tracker.uniform.shadowOpacity, 0.32 * clamp(elevation / 10, 0, 1) * shade);
       drawParts();
       gl.disable(gl.BLEND);
       gl.disable(gl.STENCIL_TEST);
@@ -246,8 +255,9 @@ export function createSolarScene(canvas, { markers, compass, views }) {
     gl.uniform1i(tracker.uniform.shadowPass, false);
     const ambient = smooth(clamp((elevation + 16) / 34, 0, 1));
     const dusk = (1 - ambient) * smooth(clamp((elevation + 10) / 13, 0, 1));
-    gl.uniform3f(tracker.uniform.lighting, 0.59 + 0.41 * ambient + 0.15 * dusk,
-      0.67 + 0.33 * ambient, 0.84 + 0.16 * ambient - 0.12 * dusk);
+    const softLight = 1 - 0.16 * (weather?.clouds ?? 0) * ambient;
+    gl.uniform3f(tracker.uniform.lighting, (0.59 + 0.41 * ambient + 0.15 * dusk) * softLight,
+      (0.67 + 0.33 * ambient) * softLight, (0.84 + 0.16 * ambient - 0.12 * dusk) * softLight);
     drawParts();
   }
 
@@ -315,7 +325,9 @@ export function createSolarScene(canvas, { markers, compass, views }) {
     drawTracker(axes, sun, elevation);
     updateMarkers(axes, width, height);
     updateCompass(azimuth, hasSun ? elevation : -90);
-    if (interactive || (elevation < -5 && !reducedMotion.matches)) scheduleRender();
+    const animatedWeather = weather?.rain || weather?.snow;
+    const hasStars = elevation < -5 && (weather?.clouds ?? 0) < 0.95;
+    if (interactive || (!reducedMotion.matches && (hasStars || animatedWeather))) scheduleRender();
   }
 
   function scheduleRender() {
@@ -372,6 +384,10 @@ export function createSolarScene(canvas, { markers, compass, views }) {
   intersection.observe(canvas);
 
   return {
+    setWeather(value) {
+      weather = value;
+      scheduleRender();
+    },
     setPose(value, context = {}) {
       const time = performance.now();
       if (context.latitude !== latitude || context.longitude !== longitude) {

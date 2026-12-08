@@ -1,4 +1,5 @@
 import { createSolarScene } from "./scene.js";
+import { entityName, normalizeWeather, resolveWeather, weatherEntities } from "./weather.js";
 
 const DIRECTIONS = { east: "Est", west: "Ouest", north: "Nord", south: "Sud" };
 const TYPES = {
@@ -13,6 +14,25 @@ const isTracker = state => state?.attributes?.flore_solaris === true;
 const trackerStates = hass => Object.values(hass?.states ?? {}).filter(isTracker);
 const configuredEntity = hass => Object.values(hass?.states ?? {}).find(isTracker)?.entity_id;
 const shortHost = name => name.replace(/^Flore Solaris · /, "Traqueur · ");
+const UNITS = { wind: "km/h", temperature: "°C", humidity: "%", voltage: "V" };
+const measurement = (value, unit) => Number.isFinite(value)
+  ? [format.format(value), unit].filter(Boolean).join(" ") : "—";
+const selectOptions = new WeakMap();
+
+function updateOptions(select, options, value) {
+  const signature = JSON.stringify(options);
+  if (signature !== selectOptions.get(select)) {
+    select.replaceChildren(...options.map(([id, name]) => new Option(name, id)));
+    selectOptions.set(select, signature);
+  }
+  select.value = value;
+}
+
+function weatherOptions(entities, selected) {
+  const options = [["", "Automatique"], ["none", "Désactivée"], ...entities.map(entity => [entity.entity_id, entityName(entity)])];
+  if (selected && !options.some(([id]) => id === selected)) options.push([selected, selected]);
+  return options;
+}
 
 const template = document.createElement("template");
 template.innerHTML = `
@@ -75,13 +95,47 @@ template.innerHTML = `
     .compass-tracker { height: 15px; }
     .views { bottom: 7px; right: 7px; }
   }
-  footer { padding: 12px 18px; }
-  .measures { display: flex; flex-wrap: wrap; gap: 6px 16px; }
-  .measure { color: var(--quiet); font-size: 12px; }
-  .measure strong { color: var(--primary-text-color, #192825); font-variant-numeric: tabular-nums; font-weight: 600; }
+  footer { padding: 12px 18px; container-type: inline-size; }
+  .measures {
+    --metric-column: minmax(0, 1fr);
+    --solar-column: minmax(0, 1.45fr);
+    display: grid; grid-template-columns: repeat(2, var(--metric-column)); gap: 8px 12px;
+  }
+  @container (width < 196px) {
+    .measures { grid-template-columns: var(--metric-column); }
+  }
+  @container (width < 345px) {
+    .measure:has([data-field="sun"]) { grid-column: 1 / -1; }
+  }
+  @container (min-width: 345px) {
+    .measures { grid-template-columns: repeat(2, var(--metric-column)) var(--solar-column); }
+  }
+  @container (min-width: 520px) {
+    .measures { grid-template-columns: repeat(2, var(--metric-column)) var(--solar-column) var(--metric-column); }
+  }
+  @container (min-width: 790px) {
+    .measures { grid-template-columns: repeat(2, var(--metric-column)) var(--solar-column) repeat(4, var(--metric-column)); }
+  }
+  .measure { min-width: 0; color: var(--quiet); font-size: 12px; line-height: 1.35; }
+  .measure[hidden]:has(~ .measure:not([hidden])) { display: block !important; visibility: hidden; }
+  .measure strong {
+    display: block; margin-top: 2px; color: var(--primary-text-color, #192825);
+    font-variant-numeric: tabular-nums; font-weight: 600; overflow-wrap: anywhere;
+  }
   .message { margin: 6px 0 0; font-size: 13px; overflow-wrap: anywhere; }
   .limits { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
   .limits span { padding: 3px 7px; border-radius: 5px; color: var(--alarm); background: var(--alarm-bg); font-size: 12px; }
+  .local-weather { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 10px; }
+  .weather-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 12px; }
+  .weather-heading h3 { margin: 0; font-size: 14px; font-weight: 650; }
+  .weather-heading p { margin: 2px 0 0; color: var(--quiet); font-size: 12px; }
+  .weather-picker { min-height: 36px; max-width: 100%; padding: 4px 8px; border: 1px solid var(--line);
+    border-radius: 6px; background: var(--surface); color: inherit; font: inherit; font-size: 12px; }
+  .weather-values { width: 100%; table-layout: fixed; border-collapse: collapse; margin-top: 7px; font-size: 12px; }
+  .weather-values th, .weather-values td { padding: 3px 8px 3px 0; text-align: left; overflow-wrap: anywhere; }
+  .weather-values th { color: var(--quiet); font-weight: 500; }
+  .weather-values td { font-variant-numeric: tabular-nums; font-weight: 600; }
+  .weather-values thead th { border-bottom: 1px solid var(--line); }
   .fallback { margin: 14px; color: var(--quiet); }
 </style>
 <ha-card>
@@ -124,6 +178,20 @@ template.innerHTML = `
     </div>
     <p class="message" aria-live="polite"></p>
     <div class="limits" aria-label="Butées actives" hidden></div>
+    <section class="local-weather" aria-label="Météo locale" hidden>
+      <div class="weather-heading">
+        <div><h3>Météo locale</h3><p class="weather-summary"></p></div>
+        <select class="weather-picker" aria-label="Source météo" hidden></select>
+      </div>
+      <table class="weather-values" aria-label="Comparaison des mesures" hidden>
+        <thead><tr><th scope="col">Mesure</th><th scope="col">Traqueur</th><th scope="col">Météo HA</th></tr></thead>
+        <tbody>
+          <tr data-weather-field="wind"><th scope="row">Vent</th><td></td><td></td></tr>
+          <tr data-weather-field="temperature"><th scope="row">Température</th><td></td><td></td></tr>
+          <tr data-weather-field="humidity"><th scope="row">Humidité</th><td></td><td></td></tr>
+        </tbody>
+      </table>
+    </section>
   </footer>
 </ha-card>`;
 
@@ -136,6 +204,14 @@ class FloreSolarisCard extends HTMLElement {
     this._views = [...this.shadowRoot.querySelectorAll("[data-view]")];
     this._markers = Object.fromEntries([...this.shadowRoot.querySelectorAll("[data-marker]")]
       .map(marker => [marker.dataset.marker, marker]));
+    this._weatherPicker = this.shadowRoot.querySelector(".weather-picker");
+    this._weatherPicker.addEventListener("change", () => {
+      this._weatherPreference = this._weatherPicker.value;
+      try {
+        localStorage.setItem(`flore-solaris:weather:${this._preferenceEntity ?? ""}`, this._weatherPreference);
+      } catch { /* The active selection still works without browser storage. */ }
+      this._render(true);
+    });
     this._previousState = undefined;
     this._hasRendered = false;
   }
@@ -188,15 +264,68 @@ class FloreSolarisCard extends HTMLElement {
     this.shadowRoot.querySelector(`[data-field="${name}"]`).textContent = value;
   }
 
+  _weatherChoice(entity) {
+    if (!this._config.weather_picker) return this._config.weather_entity || "";
+    if (this._preferenceEntity !== entity || this._weatherPreference === undefined) {
+      this._preferenceEntity = entity;
+      try {
+        this._weatherPreference = localStorage.getItem(`flore-solaris:weather:${entity ?? ""}`) || "";
+      } catch {
+        this._weatherPreference = "";
+      }
+    }
+    return this._weatherPreference;
+  }
+
+  _renderWeather(source, weather, local, showPicker) {
+    const root = this.shadowRoot;
+    root.querySelector(".local-weather").hidden = !source && !showPicker;
+    const summary = [];
+    if (weather) {
+      summary.push(weather.label);
+      if (weather.cloudCoverage !== null) summary.push(`${format.format(weather.cloudCoverage)} % de nuages`);
+    } else if (source) {
+      summary.push("Indisponible");
+    }
+    if (source) summary.push(entityName(source));
+    if (summary.length === 0 && showPicker && this._weatherPicker.value !== "none") {
+      summary.push("Choisis la source météo du site.");
+    }
+    root.querySelector(".weather-summary").textContent = summary.join(" · ");
+
+    const table = root.querySelector(".weather-values");
+    let hasRows = false;
+    for (const row of table.tBodies[0].rows) {
+      const field = row.dataset.weatherField;
+      const reference = weather?.measurements[field];
+      row.hidden = !reference;
+      if (!reference) continue;
+      hasRows = true;
+      row.cells[1].textContent = measurement(local?.[field], UNITS[field]);
+      row.cells[2].textContent = measurement(reference.value, reference.unit);
+    }
+    table.hidden = !hasRows;
+  }
+
   _render(force = false) {
     if (!this._config || !this._hass) return;
     const entity = this._config.entity || configuredEntity(this._hass);
     const state = entity ? this._hass.states[entity] : undefined;
     const { latitude, longitude } = this._hass.config ?? {};
-    if (!force && this._hasRendered && state === this._previousState
-      && latitude === this._latitude && longitude === this._longitude) return;
+    const sources = weatherEntities(this._hass);
+    const choice = this._weatherChoice(entity);
+    const source = resolveWeather(this._hass, choice, sources);
+    const showPicker = this._config.weather_picker && (sources.length > 1 || (sources.length > 0 && Boolean(choice)));
+    this._weatherPicker.hidden = !showPicker;
+    if (showPicker) updateOptions(this._weatherPicker, weatherOptions(sources, choice), choice);
+    const poseChanged = force || !this._hasRendered || state !== this._previousState
+      || latitude !== this._latitude || longitude !== this._longitude;
+    const weatherChanged = force || source !== this._previousWeather || showPicker !== this._showWeatherPicker;
+    if (!poseChanged && !weatherChanged) return;
     this._hasRendered = true;
     this._previousState = state;
+    this._previousWeather = source;
+    this._showWeatherPicker = showPicker;
     this._latitude = latitude;
     this._longitude = longitude;
     const root = this.shadowRoot;
@@ -228,13 +357,11 @@ class FloreSolarisCard extends HTMLElement {
     this._stage.toggleAttribute("data-night", hasSun && elevation <= 0);
     this._field("sun", hasSun ? `${displayAngle(azimuth)} / ${displayAngle(elevation)}` : "—");
 
-    for (const [field, unit] of Object.entries({
-      wind: "km/h", temperature: "°C", humidity: "%", voltage: "V",
-    })) {
+    for (const [field, unit] of Object.entries(UNITS)) {
       const value = available ? attributes[field] : null;
       const windConfigured = available && field === "wind" && Boolean(attributes.wind_source);
       root.querySelector(`[data-optional="${field}"]`).hidden = !Number.isFinite(value) && !windConfigured;
-      this._field(field, Number.isFinite(value) ? `${format.format(value)} ${unit}` : "—");
+      this._field(field, measurement(value, unit));
     }
     const stopList = root.querySelector(".limits");
     const active = available ? Object.entries(attributes.endstops ?? {}).filter(
@@ -246,7 +373,10 @@ class FloreSolarisCard extends HTMLElement {
       label.textContent = `Butée ${DIRECTIONS[direction]}${stop.mode === "hall" ? " · Hall actif" : ""}`;
       return label;
     }));
-    if (available) {
+    const weather = normalizeWeather(source);
+    this._renderWeather(source, weather, available ? attributes : null, showPicker);
+    if (weatherChanged) this._scene?.setWeather(weather);
+    if (available && poseChanged) {
       this._scene?.setPose(attributes, { reset, latitude, longitude });
       this._shownEntity = entity;
     }
@@ -258,21 +388,30 @@ class FloreSolarisCardEditor extends HTMLElement {
     super();
     this.attachShadow({ mode: "open" });
     const label = document.createElement("label");
-    label.textContent = "Traqueur Flore Solaris ";
+    label.textContent = "Traqueur ";
     this._select = document.createElement("select");
     this._select.style.cssText = "min-height:44px;max-width:100%;margin:8px 0";
     label.append(this._select);
-    this.shadowRoot.append(label);
-    this._select.addEventListener("change", () => {
-      this._config = { ...this._config, entity: this._select.value };
-      this.dispatchEvent(new CustomEvent("config-changed", {
-        detail: { config: this._config }, bubbles: true, composed: true,
-      }));
-    });
+    const weatherLabel = document.createElement("label");
+    weatherLabel.textContent = "Météo locale ";
+    this._weatherSelect = document.createElement("select");
+    this._weatherSelect.style.cssText = this._select.style.cssText;
+    weatherLabel.append(this._weatherSelect);
+    this.shadowRoot.innerHTML = "<style>label { display: block; }</style>";
+    this.shadowRoot.append(label, weatherLabel);
+    this._select.addEventListener("change", () => this._change({ entity: this._select.value }));
+    this._weatherSelect.addEventListener("change", () => this._change({ weather_entity: this._weatherSelect.value }));
   }
 
   setConfig(config) { this._config = config; this._render(); }
   set hass(hass) { this._hass = hass; this._render(); }
+
+  _change(updates) {
+    this._config = { ...this._config, ...updates };
+    this.dispatchEvent(new CustomEvent("config-changed", {
+      detail: { config: this._config }, bubbles: true, composed: true,
+    }));
+  }
 
   _render() {
     const trackers = trackerStates(this._hass);
@@ -284,12 +423,9 @@ class FloreSolarisCardEditor extends HTMLElement {
     if (current && !trackers.some(tracker => tracker.entity_id === current)) {
       options.push([current, current]);
     }
-    const signature = JSON.stringify(options);
-    if (signature !== this._signature) {
-      this._signature = signature;
-      this._select.replaceChildren(...options.map(([value, name]) => new Option(name, value)));
-    }
-    this._select.value = current;
+    updateOptions(this._select, options, current);
+    const choice = this._config?.weather_entity || "";
+    updateOptions(this._weatherSelect, weatherOptions(weatherEntities(this._hass), choice), choice);
   }
 }
 
@@ -306,13 +442,13 @@ class FloreSolarisPanel extends HTMLElement {
       <main>
         <flore-solaris-card>
           <ha-menu-button slot="menu"></ha-menu-button>
-          <select slot="tracker" aria-label="Traqueur Flore Solaris" hidden></select>
+          <select slot="tracker" aria-label="Traqueur" hidden></select>
         </flore-solaris-card>
       </main>`;
     this._card = this.shadowRoot.querySelector("flore-solaris-card");
     this._select = this.shadowRoot.querySelector("select");
     this._entity = "";
-    this._card.setConfig({});
+    this._card.setConfig({ weather_picker: true });
     this._select.addEventListener("change", () => this._setTracker(this._select.value));
   }
 
@@ -337,7 +473,7 @@ class FloreSolarisPanel extends HTMLElement {
 
   _setTracker(entity) {
     this._entity = entity;
-    this._card.setConfig({ entity });
+    this._card.setConfig({ entity, weather_picker: true });
   }
 }
 

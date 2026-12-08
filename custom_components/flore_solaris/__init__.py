@@ -11,11 +11,12 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.typing import ConfigType
 from homeassistant.util.hass_dict import HassKey
 
-from .const import CONF_ADDRESS, DOMAIN, FRONTEND_PATH
+from .const import CONF_ADDRESS, CONF_ENTITIES, DOMAIN, FRONTEND_PATH
 from .coordinator import TrackerConfigEntry, TrackerCoordinator, create_client
+from .entity_tracker import EntityTrackerCoordinator
 
 PLATFORMS = [Platform.SENSOR]
-FRONTEND_MODULE = f"{FRONTEND_PATH}/flore-solaris-card.js?v=0.1.3"
+FRONTEND_MODULE = f"{FRONTEND_PATH}/flore-solaris-card.js?v=0.1.4"
 LOADED_ENTRIES: HassKey[set[str]] = HassKey(f"{DOMAIN}_loaded_entries")
 
 
@@ -30,9 +31,15 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 
 async def async_setup_entry(hass: HomeAssistant, entry: TrackerConfigEntry) -> bool:
     """Set up a tracker from the configuration UI."""
-    client = create_client(hass, entry.data[CONF_ADDRESS], entry.data.get(CONF_PASSWORD, ""))
-    coordinator = TrackerCoordinator(hass, entry, client)
-    await coordinator.async_config_entry_first_refresh()
+    coordinator: TrackerCoordinator | EntityTrackerCoordinator
+    if CONF_ENTITIES in entry.data:
+        coordinator = EntityTrackerCoordinator(hass, entry)
+        entry.async_on_unload(coordinator.async_stop)
+        coordinator.async_start()
+    else:
+        client = create_client(hass, entry.data[CONF_ADDRESS], entry.data.get(CONF_PASSWORD, ""))
+        coordinator = TrackerCoordinator(hass, entry, client)
+        await coordinator.async_config_entry_first_refresh()
     entry.runtime_data = coordinator
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
 

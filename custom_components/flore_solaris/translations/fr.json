@@ -1,13 +1,39 @@
 {
   "selector": {
-    "discovered_address": {"options": {"manual": "Saisir une adresse"}}
+    "discovered_address": {"options": {"manual": "Flore Solaris · saisir une adresse", "other": "Autre traqueur"}},
+    "elevation_reference": {"options": {"from_vertical": "0° panneau vertical, 90° à plat", "from_flat": "0° à plat, 90° panneau vertical"}},
+    "tracking_type": {"options": {"separate": "Deux axes séparés", "combined": "Deux axes combinés", "horizontal": "Axe horizontal", "vertical": "Axe vertical"}}
   },
   "config": {
     "step": {
       "select_tracker": {
-        "title": "Traqueurs Flore Solaris détectés",
-        "description": "Choisis le traqueur à ajouter.",
+        "title": "Ajouter un traqueur solaire",
+        "description": "Choisis un Flore Solaris détecté ou un autre traqueur à partir de ses entités Home Assistant.",
         "data": {"address": "Traqueur"}
+      },
+      "choose_type": {
+        "title": "Ajouter un traqueur solaire",
+        "menu_options": {"manual": "Flore Solaris · saisir une adresse", "other": "Autre traqueur"}
+      },
+      "other": {
+        "title": "Autre traqueur",
+        "description": "Choisis les deux entités qui donnent les angles du panneau. L’azimut est compté depuis le nord, vers l’est.",
+        "data": {
+          "name": "Nom du traqueur", "tracker_azimuth": "Azimut du panneau", "tracker_elevation": "Élévation ou inclinaison du panneau",
+          "elevation_reference": "Convention de l’entité d’élévation", "tracking_type": "Type de traqueur"
+        },
+        "sections": {
+          "optional": {
+            "name": "Capteurs facultatifs",
+            "description": "La scène peut lire le Soleil de Home Assistant quand ses angles ne sont pas renseignés.",
+            "data": {
+              "sun_azimuth": "Azimut du soleil", "sun_elevation": "Élévation du soleil", "wind": "Vent", "temperature": "Température",
+              "humidity": "Humidité", "voltage": "Tension", "endstop_east": "Butée Est", "endstop_west": "Butée Ouest",
+              "endstop_north": "Butée Nord", "endstop_south": "Butée Sud", "moving": "En mouvement", "automatic": "Mode automatique",
+              "safety": "Sécurité active", "alarm": "Alerte active"
+            }
+          }
+        }
       },
       "password": {
         "title": "Accès protégé",
@@ -32,7 +58,10 @@
     "error": {
       "invalid_address": "Renseigne une adresse locale ou une URL HTTP valide.",
       "cannot_connect": "Le traqueur ne répond pas avec des données Flore Solaris utilisables.",
-      "invalid_auth": "Le traqueur demande un mot de passe web valide."
+      "invalid_auth": "Le traqueur demande un mot de passe web valide.",
+      "unknown_input": "Cette entité est introuvable dans Home Assistant.",
+      "invalid_angle": "Choisis une entité qui donne un angle en degrés ou en radians.",
+      "same_input": "Choisis une entité différente pour l’élévation."
     },
     "abort": {
       "already_configured": "Ce traqueur est déjà ajouté.",

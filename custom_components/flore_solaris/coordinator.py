@@ -15,8 +15,9 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 
 from .api import TrackerAuthError, TrackerClient, TrackerError, normalize_snapshot
 from .const import CONFIG_REFRESH_SECONDS, DOMAIN, POLL_SECONDS
+from .entity_tracker import EntityTrackerCoordinator
 
-type TrackerConfigEntry = ConfigEntry[TrackerCoordinator]
+type TrackerConfigEntry = ConfigEntry[TrackerCoordinator | EntityTrackerCoordinator]
 LOGGER = logging.getLogger(__name__)
 
 

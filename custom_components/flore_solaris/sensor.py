@@ -8,8 +8,9 @@ from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import CONF_ADDRESS, DOMAIN
+from .const import CONF_ADDRESS, CONF_ENTITIES, CONF_TRACKER_AZIMUTH, CONF_TRACKER_ELEVATION, DOMAIN
 from .coordinator import TrackerConfigEntry, TrackerCoordinator
+from .entity_tracker import EntityTrackerCoordinator
 
 
 async def async_setup_entry(
@@ -19,7 +20,7 @@ async def async_setup_entry(
     async_add_entities([FloreSolarisSensor(entry)])
 
 
-class FloreSolarisSensor(CoordinatorEntity[TrackerCoordinator], SensorEntity):
+class FloreSolarisSensor(CoordinatorEntity[TrackerCoordinator | EntityTrackerCoordinator], SensorEntity):
     """Read-only tracker state and dashboard attributes."""
 
     _attr_has_entity_name = True
@@ -32,23 +33,28 @@ class FloreSolarisSensor(CoordinatorEntity[TrackerCoordinator], SensorEntity):
 
     def __init__(self, entry: TrackerConfigEntry) -> None:
         super().__init__(entry.runtime_data)
-        identifier = entry.unique_id or entry.entry_id
+        is_entity_tracker = CONF_ENTITIES in entry.data
+        identifier = entry.entry_id if is_entity_tracker else entry.unique_id or entry.entry_id
         self._attr_unique_id = f"{identifier}_monitor"
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, identifier)},
             name=entry.title,
-            manufacturer="MarcoSoleil",
-            model="Flore Solaris",
-            configuration_url=entry.data[CONF_ADDRESS],
+            model="Traqueur solaire" if is_entity_tracker else "Flore Solaris",
+            manufacturer=None if is_entity_tracker else "MarcoSoleil",
+            configuration_url=entry.data.get(CONF_ADDRESS),
         )
 
     @property
-    def native_value(self) -> str:
+    def native_value(self) -> str | None:
         status = self.coordinator.data
+        if status[CONF_TRACKER_AZIMUTH] is None or status[CONF_TRACKER_ELEVATION] is None:
+            return None
         if status["alarm"]:
             return "Alerte"
         if status["safety"]:
             return "Sécurité"
+        if status["automatic"] is None:
+            return "Suivi"
         return "Automatique" if status["automatic"] else "Manuel"
 
     @property
