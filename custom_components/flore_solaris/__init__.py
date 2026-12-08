@@ -15,7 +15,7 @@ from .const import CONF_ADDRESS, DOMAIN, FRONTEND_PATH
 from .coordinator import TrackerConfigEntry, TrackerCoordinator, create_client
 
 PLATFORMS = [Platform.SENSOR]
-FRONTEND_MODULE = f"{FRONTEND_PATH}/flore-solaris-card.js?v=0.1.2"
+FRONTEND_MODULE = f"{FRONTEND_PATH}/flore-solaris-card.js?v=0.1.3"
 LOADED_ENTRIES: HassKey[set[str]] = HassKey(f"{DOMAIN}_loaded_entries")
 
 

@@ -1,242 +1,413 @@
-import { createTrackerGeometry, degrees, dot, minus, plus, times, zAxis } from "./geometry.js";
+import { createTrackerGeometry, degrees, dot, HINGE_HEIGHT, minus, plus, times, zAxis } from "./geometry.js";
+import { moonDirection, skyDirection, SKY_FRAGMENT, SKY_VERTEX } from "./landscape.js";
 
-const VIEW_ANGLES = { front: 202, rear: 105 };
+const VIEWS = { front: { yaw: 24, pitch: 7 }, rear: { yaw: 204, pitch: -8 } };
+const wrap = angle => ((angle % 360) + 360) % 360;
+const turn = (from, to) => wrap(to - from + 180) - 180;
+const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
+const smooth = value => value * value * (3 - 2 * value);
+const FOCUS = [0, 0, 1.34];
+const CAMERA_DISTANCE = 5.85;
 
-export function projectShadow(vertices, sunAzimuth, sunElevation) {
-  if (!Number.isFinite(sunAzimuth) || !Number.isFinite(sunElevation) || sunElevation <= 0) {
-    return new Float32Array();
-  }
-  const azimuth = degrees(sunAzimuth);
-  const slope = 1 / Math.tan(degrees(sunElevation));
-  const east = Math.sin(azimuth) * slope;
-  const north = Math.cos(azimuth) * slope;
-  const shadow = new Float32Array(vertices.length);
-  for (let i = 0; i < vertices.length; i += 6) {
-    shadow[i] = vertices[i] - vertices[i + 2] * east;
-    shadow[i + 1] = vertices[i + 1] - vertices[i + 2] * north;
-    shadow[i + 2] = 0.002;
-  }
-  return shadow;
-}
-
-const VERTEX_SHADER = `
-  attribute vec3 position;
-  attribute vec3 material;
-  uniform vec3 horizontal, vertical, camera, focus;
-  uniform vec2 extent;
-  varying vec3 color;
-  void main() {
-    vec3 point = position - focus;
-    gl_Position = vec4(dot(point, horizontal) / extent.x, dot(point, vertical) / extent.y,
-                      -dot(point, camera) / 8.0, 1.0);
-    color = material;
-  }
-`;
-
-const FRAGMENT_SHADER = `
-  precision mediump float;
-  uniform float lighting;
+const TRACKER_VERTEX = `
+  attribute vec3 position, material;
+  uniform vec3 horizontal, vertical, camera, eye, offset;
+  uniform vec2 projection, shadowSlope;
+  uniform mat3 rotation;
   uniform bool shadowPass;
-  varying vec3 color;
+  varying mediump vec3 color;
+  varying mediump float distanceToCamera;
   void main() {
-    gl_FragColor = shadowPass ? vec4(0.13, 0.22, 0.25, 0.27) : vec4(color * lighting, 1.0);
+    vec3 world = rotation * position + offset;
+    if (shadowPass) world = vec3(world.xy - world.z * shadowSlope, 0.002);
+    vec3 point = world - eye;
+    float z = -dot(point, camera);
+    gl_Position = vec4(dot(point, horizontal) * projection.x, dot(point, vertical) * projection.y,
+      z * 1.000401 - 0.240049, z);
+    color = material;
+    distanceToCamera = z;
   }
 `;
 
-function compile(gl, type, source) {
-  const shader = gl.createShader(type);
-  gl.shaderSource(shader, source);
-  gl.compileShader(shader);
-  if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(shader));
-  return shader;
+const TRACKER_FRAGMENT = `
+  precision mediump float;
+  uniform vec3 lighting;
+  uniform float shadowOpacity;
+  uniform bool shadowPass;
+  varying mediump vec3 color;
+  varying mediump float distanceToCamera;
+  void main() {
+    float shadow = shadowOpacity * (1.0 - smoothstep(13.0, 90.0, distanceToCamera));
+    gl_FragColor = shadowPass ? vec4(0.062, 0.10, 0.11, shadow) : vec4(color * lighting, 1.0);
+  }
+`;
+
+function makeProgram(gl, vertex, fragment, uniforms) {
+  const program = gl.createProgram();
+  for (const [type, source] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]]) {
+    const shader = gl.createShader(type);
+    gl.shaderSource(shader, source);
+    gl.compileShader(shader);
+    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+      const error = gl.getShaderInfoLog(shader);
+      gl.deleteShader(shader);
+      gl.deleteProgram(program);
+      throw new Error(error);
+    }
+    gl.attachShader(program, shader);
+    gl.deleteShader(shader);
+  }
+  gl.linkProgram(program);
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+    const error = gl.getProgramInfoLog(program);
+    gl.deleteProgram(program);
+    throw new Error(error);
+  }
+  return {
+    program,
+    position: gl.getAttribLocation(program, "position"),
+    uniform: Object.fromEntries(uniforms.map(name => [name, gl.getUniformLocation(program, name)])),
+  };
 }
 
-export function createSolarScene(canvas, markers, northMarker, sunMarker, views) {
-  const gl = canvas.getContext("webgl", {
-    alpha: true, antialias: true, premultipliedAlpha: false,
-  });
-  if (!gl) return null;
-  const program = gl.createProgram();
-  gl.attachShader(program, compile(gl, gl.VERTEX_SHADER, VERTEX_SHADER));
-  gl.attachShader(program, compile(gl, gl.FRAGMENT_SHADER, FRAGMENT_SHADER));
-  gl.linkProgram(program);
-  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program));
-  gl.useProgram(program);
-  gl.clearColor(0, 0, 0, 0);
+const IDENTITY = [1, 0, 0, 0, 1, 0, 0, 0, 1];
+const ZERO = [0, 0, 0];
 
-  const buffers = {
-    equipment: gl.createBuffer(), foundation: gl.createBuffer(), shadow: gl.createBuffer(),
-  };
-  const positions = gl.getAttribLocation(program, "position");
-  const materials = gl.getAttribLocation(program, "material");
-  gl.enableVertexAttribArray(positions);
-  gl.enableVertexAttribArray(materials);
-  const uniform = Object.fromEntries([
-    "horizontal", "vertical", "camera", "focus", "extent", "lighting", "shadowPass",
-  ].map(name => [name, gl.getUniformLocation(program, name)]));
-  const counts = { equipment: 0, foundation: 0, shadow: 0 };
+function orientMeshes(azimuth, elevation) {
+  const a = degrees(azimuth), e = degrees(elevation);
+  const c = Math.cos(a), s = Math.sin(a), t = Math.cos(e), u = Math.sin(e);
+  const swivel = [c, -s, 0, s, c, 0, 0, 0, 1];
+  const panels = [c, -s, 0, s * t, c * t, u, -s * u, -c * u, t];
+  const offset = [s * u * HINGE_HEIGHT, c * u * HINGE_HEIGHT, (1 - t) * HINGE_HEIGHT];
+  return [[IDENTITY, ZERO], [swivel, ZERO], [panels, offset], [IDENTITY, ZERO]];
+}
+
+export function createSolarScene(canvas, { markers, compass, views }) {
+  const gl = canvas.getContext("webgl", { alpha: false, antialias: true, stencil: true });
+  if (!gl) return null;
+  const cameraUniforms = ["horizontal", "vertical", "camera", "eye", "projection"];
+  const sky = makeProgram(gl, SKY_VERTEX, SKY_FRAGMENT, [...cameraUniforms, "sun", "moon", "meteor", "solarElevation", "clock"]);
+  const tracker = makeProgram(gl, TRACKER_VERTEX, TRACKER_FRAGMENT, [
+    ...cameraUniforms, "offset", "rotation", "shadowPass", "shadowSlope", "shadowOpacity", "lighting",
+  ]);
+  const material = gl.getAttribLocation(tracker.program, "material");
+  const skyBuffer = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, skyBuffer);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+
+  const mesh = createTrackerGeometry({ tracker_azimuth: 0, tracker_elevation: 0 });
+  const parts = ["base", "swivel", "panels", "linkages"].map(name => {
+    const buffer = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+    gl.bufferData(gl.ARRAY_BUFFER, mesh[name], name === "linkages" ? gl.DYNAMIC_DRAW : gl.STATIC_DRAW);
+    return { buffer, count: mesh[name].length / 6 };
+  });
+  const links = parts.at(-1);
   const subscriptions = new AbortController();
   const options = { signal: subscriptions.signal };
-  let pose = null;
-  let geometry = null;
-  let shadowSource = null;
-  let frame = 0;
-  const selectedView = views.find(button => button.getAttribute("aria-pressed") === "true");
-  let yaw = VIEW_ANGLES[selectedView?.dataset.view] ?? VIEW_ANGLES.front;
-  let dragX = null;
-  let disposed = false;
+  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const hasStencil = gl.getContextAttributes().stencil;
+  const compassLabels = [...compass.querySelectorAll("[data-bearing]")];
+  const trackerNeedle = compass.querySelector(".compass-tracker");
+  const sunNeedle = compass.querySelector(".compass-sun");
+  const headingLabel = compass.querySelector(".compass-heading");
+  let pose, segment, sampleTime, angles, endstopPoints, transforms;
+  let selectedView = views.find(button => button.getAttribute("aria-pressed") === "true")?.dataset.view;
+  let yaw = 0, pitch = VIEWS.front.pitch, cameraTransition, cameraNeedsPreset = true;
+  let latitude, longitude, nextMoonUpdate = 0, moon = [0, 0, -1];
+  let frame = 0, lastFrame = -Infinity, visible = true, disposed = false;
+  let pointer, nextMeteor = 0, meteor;
+  let lastCompass = "";
 
-  function upload(name, data) {
-    counts[name] = data.length / 6;
-    gl.bindBuffer(gl.ARRAY_BUFFER, buffers[name]);
-    gl.bufferData(gl.ARRAY_BUFFER, data, gl.DYNAMIC_DRAW);
+  function at(time) {
+    const fraction = clamp((time - segment.start) / segment.duration, 0, 1);
+    const azimuth = wrap(segment.azimuth + segment.azimuthStep * fraction);
+    return [azimuth, segment.elevation + segment.elevationStep * fraction];
   }
 
-  function draw(name) {
-    if (!counts[name]) return;
-    gl.bindBuffer(gl.ARRAY_BUFFER, buffers[name]);
-    gl.vertexAttribPointer(positions, 3, gl.FLOAT, false, 24, 0);
-    gl.vertexAttribPointer(materials, 3, gl.FLOAT, false, 24, 12);
-    gl.drawArrays(gl.TRIANGLES, 0, counts[name]);
+  function updateGeometry(azimuth, elevation) {
+    if (azimuth === angles?.[0] && elevation === angles?.[1]) return;
+    angles = [azimuth, elevation];
+    const geometry = createTrackerGeometry({ tracker_azimuth: azimuth, tracker_elevation: elevation }, { linkagesOnly: true });
+    endstopPoints = geometry.endstopPoints;
+    gl.bindBuffer(gl.ARRAY_BUFFER, links.buffer);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, geometry.linkages);
+    transforms = orientMeshes(azimuth, elevation);
   }
 
-  function placeMarker(element, [x, y], width, height) {
-    element.hidden = x < 8 || x > width - 8 || y < 8 || y > height - 8;
-    if (!element.hidden) {
+  function setCamera(time, azimuth) {
+    if (!selectedView) return;
+    const preset = VIEWS[selectedView];
+    const targetYaw = azimuth + preset.yaw;
+    if (!cameraNeedsPreset && !cameraTransition) {
+      if (Math.abs(turn(yaw, targetYaw)) > 35) clearPreset();
+      return;
+    }
+    if (cameraTransition) {
+      const fraction = clamp((time - cameraTransition.start) / 520, 0, 1);
+      const amount = smooth(fraction);
+      yaw = wrap(cameraTransition.yaw + turn(cameraTransition.yaw, targetYaw) * amount);
+      pitch = cameraTransition.pitch + (preset.pitch - cameraTransition.pitch) * amount;
+      if (fraction < 1) return;
+      cameraTransition = null;
+    }
+    yaw = wrap(targetYaw);
+    pitch = preset.pitch;
+    cameraNeedsPreset = false;
+  }
+
+  function cameraAxes(aspect) {
+    const bearing = skyDirection(yaw, 0);
+    const angle = degrees(pitch);
+    const horizontal = [-bearing[1], bearing[0], 0];
+    const vertical = plus(times(bearing, -Math.sin(angle)), times(zAxis, Math.cos(angle)));
+    const camera = plus(times(bearing, Math.cos(angle)), times(zAxis, Math.sin(angle)));
+    const eye = plus(FOCUS, times(camera, CAMERA_DISTANCE));
+    const scale = CAMERA_DISTANCE / Math.max(1.69, 1.83 / aspect);
+    return { horizontal, vertical, camera, eye, projection: [scale / aspect, scale] };
+  }
+
+  function setAxes(uniform, axes) {
+    for (const name of ["horizontal", "vertical", "camera", "eye"]) gl.uniform3fv(uniform[name], axes[name]);
+    gl.uniform2fv(uniform.projection, axes.projection);
+  }
+
+  function drawParts() {
+    parts.forEach(({ buffer, count }, index) => {
+      const [rotation, offset] = transforms[index];
+      gl.uniformMatrix3fv(tracker.uniform.rotation, false, rotation);
+      gl.uniform3fv(tracker.uniform.offset, offset);
+      gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+      gl.vertexAttribPointer(tracker.position, 3, gl.FLOAT, false, 24, 0);
+      gl.vertexAttribPointer(material, 3, gl.FLOAT, false, 24, 12);
+      gl.drawArrays(gl.TRIANGLES, 0, count);
+    });
+  }
+
+  function meteorPosition(time, night) {
+    if (!night || reducedMotion.matches) {
+      nextMeteor = 0;
+      meteor = null;
+    } else if (meteor && time - meteor.start > 950) {
+      meteor = null;
+    } else if (!nextMeteor || time >= nextMeteor) {
+      if (nextMeteor) {
+        const side = Math.random() < 0.5 ? -1 : 1;
+        const field = Math.atan((canvas.clientWidth / canvas.clientHeight) * 1.69 / CAMERA_DISTANCE);
+        meteor = {
+          start: time,
+          azimuth: degrees(yaw + 180) + side * field * 0.64 - 0.08,
+          altitude: degrees(Math.max(7, 12 - pitch * 0.42)),
+        };
+      }
+      nextMeteor = time + 42000 + Math.random() * 50000;
+    }
+    return meteor ? [meteor.azimuth, meteor.altitude, (time - meteor.start) / 950] : [0, 0, -1];
+  }
+
+  function drawSky(axes, sun, elevation, time) {
+    if (time >= nextMoonUpdate) {
+      moon = moonDirection(latitude, longitude, Date.now());
+      nextMoonUpdate = time + 60000;
+    }
+    gl.useProgram(sky.program);
+    setAxes(sky.uniform, axes);
+    gl.uniform3fv(sky.uniform.sun, sun);
+    gl.uniform3fv(sky.uniform.moon, moon);
+    gl.uniform1f(sky.uniform.solarElevation, elevation);
+    gl.uniform1f(sky.uniform.clock, reducedMotion.matches ? 0 : (time % 1000000) / 1000);
+    gl.uniform3fv(sky.uniform.meteor, meteorPosition(time, elevation < -9));
+    gl.disable(gl.DEPTH_TEST);
+    gl.bindBuffer(gl.ARRAY_BUFFER, skyBuffer);
+    gl.enableVertexAttribArray(sky.position);
+    gl.vertexAttribPointer(sky.position, 2, gl.FLOAT, false, 0, 0);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+
+  function drawTracker(axes, sun, elevation) {
+    gl.useProgram(tracker.program);
+    setAxes(tracker.uniform, axes);
+    gl.enableVertexAttribArray(tracker.position);
+    gl.enableVertexAttribArray(material);
+    if (sun[2] > 0 && hasStencil) {
+      gl.enable(gl.STENCIL_TEST);
+      gl.stencilFunc(gl.EQUAL, 0, 0xff);
+      gl.stencilOp(gl.KEEP, gl.KEEP, gl.INCR);
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      gl.uniform1i(tracker.uniform.shadowPass, true);
+      gl.uniform2f(tracker.uniform.shadowSlope, sun[0] / sun[2], sun[1] / sun[2]);
+      gl.uniform1f(tracker.uniform.shadowOpacity, 0.32 * clamp(elevation / 10, 0, 1));
+      drawParts();
+      gl.disable(gl.BLEND);
+      gl.disable(gl.STENCIL_TEST);
+    }
+    gl.enable(gl.DEPTH_TEST);
+    gl.uniform1i(tracker.uniform.shadowPass, false);
+    const ambient = smooth(clamp((elevation + 16) / 34, 0, 1));
+    const dusk = (1 - ambient) * smooth(clamp((elevation + 10) / 13, 0, 1));
+    gl.uniform3f(tracker.uniform.lighting, 0.59 + 0.41 * ambient + 0.15 * dusk,
+      0.67 + 0.33 * ambient, 0.84 + 0.16 * ambient - 0.12 * dusk);
+    drawParts();
+  }
+
+  function updateMarkers(axes, width, height) {
+    for (const [direction, element] of Object.entries(markers)) {
+      element.hidden = true;
+      if (!pose.endstops?.[direction]?.active) continue;
+      const relative = minus(endstopPoints[direction], axes.eye);
+      const z = -dot(relative, axes.camera);
+      const x = width * (0.5 + dot(relative, axes.horizontal) * axes.projection[0] / (2 * z));
+      const y = height * (0.5 - dot(relative, axes.vertical) * axes.projection[1] / (2 * z));
+      if (z <= 0 || x < 8 || x > width - 8 || y < 8 || y > height - 8) continue;
+      element.hidden = false;
       element.style.left = `${x}px`;
       element.style.top = `${y}px`;
     }
   }
 
-  function render() {
+  function updateCompass(azimuth, elevation) {
+    const heading = Math.round(wrap(yaw + 180)) % 360;
+    const sunBearing = Number.isFinite(pose.sun_azimuth) && elevation >= 0 ? Math.round(pose.sun_azimuth) : null;
+    const trackerBearing = Math.round(azimuth);
+    const signature = `${heading}/${trackerBearing}/${sunBearing}`;
+    if (signature === lastCompass) return;
+    lastCompass = signature;
+    const place = (element, bearing, radius) => {
+      const relative = degrees(bearing - heading);
+      element.style.left = `${50 + radius * Math.sin(relative)}%`;
+      element.style.top = `${50 - radius * Math.cos(relative)}%`;
+    };
+    compassLabels.forEach(label => place(label, Number(label.dataset.bearing), 39));
+    trackerNeedle.style.transform = `rotate(${trackerBearing - heading}deg)`;
+    sunNeedle.hidden = sunBearing === null;
+    if (sunBearing !== null) place(sunNeedle, sunBearing, 27);
+    headingLabel.textContent = `Cap ${String(heading).padStart(3, "0")}°`;
+  }
+
+  function render(time) {
     frame = 0;
-    if (!pose || !geometry) return;
-    const width = canvas.clientWidth;
-    const height = canvas.clientHeight;
+    if (!pose || !visible || document.hidden) return;
+    const interactive = time < segment.start + segment.duration || cameraTransition || pointer;
+    if (time - lastFrame < (interactive ? 15 : 31)) {
+      scheduleRender();
+      return;
+    }
+    const width = canvas.clientWidth, height = canvas.clientHeight;
     if (!width || !height) return;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const pixelsX = Math.round(width * dpr);
-    const pixelsY = Math.round(height * dpr);
+    lastFrame = time;
+    const [azimuth, angle] = at(time);
+    updateGeometry(azimuth, angle);
+    setCamera(time, azimuth);
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.8, Math.sqrt(1100000 / (width * height)));
+    const pixelsX = Math.max(1, Math.round(width * dpr)), pixelsY = Math.max(1, Math.round(height * dpr));
     if (canvas.width !== pixelsX || canvas.height !== pixelsY) {
       canvas.width = pixelsX;
       canvas.height = pixelsY;
     }
-    const view = degrees(yaw);
-    const pitch = degrees(16);
-    const bearing = [Math.sin(view), Math.cos(view), 0];
-    const horizontal = [Math.cos(view), -Math.sin(view), 0];
-    const vertical = plus(times(bearing, -Math.sin(pitch)), times(zAxis, Math.cos(pitch)));
-    const camera = plus(times(bearing, Math.cos(pitch)), times(zAxis, Math.sin(pitch)));
-    const focus = [0, 0, 1.39];
-    const extentY = Math.max(1.78, 1.80 * height / width);
-    const extentX = extentY * width / height;
-    const project = point => {
-      const relative = minus(point, focus);
-      return [
-        width * (0.5 + dot(relative, horizontal) / (2 * extentX)),
-        height * (0.5 - dot(relative, vertical) / (2 * extentY)),
-      ];
-    };
-
+    const axes = cameraAxes(width / height);
+    const hasSun = Number.isFinite(pose.sun_elevation) && Number.isFinite(pose.sun_azimuth);
+    const elevation = hasSun ? pose.sun_elevation : 20;
+    const sun = hasSun ? skyDirection(pose.sun_azimuth, elevation) : [0, 0, -1];
     gl.viewport(0, 0, pixelsX, pixelsY);
-    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    gl.uniform3fv(uniform.horizontal, horizontal);
-    gl.uniform3fv(uniform.vertical, vertical);
-    gl.uniform3fv(uniform.camera, camera);
-    gl.uniform3fv(uniform.focus, focus);
-    gl.uniform2f(uniform.extent, extentX, extentY);
-
-    // Project the whole assembly onto the ground. Opaque samples in the shadow
-    // pass replace one another; the resulting silhouette has a single opacity.
-    gl.disable(gl.DEPTH_TEST);
-    gl.uniform1i(uniform.shadowPass, true);
-    draw("shadow");
-    gl.enable(gl.DEPTH_TEST);
-    gl.uniform1i(uniform.shadowPass, false);
-    gl.uniform1f(uniform.lighting, pose.sun_elevation <= 0 && pose.sun_elevation !== null ? 0.68 : 1);
-    draw("foundation");
-    draw("equipment");
-
-    for (const [direction, element] of Object.entries(markers)) {
-      const stop = pose.endstops?.[direction];
-      if (!stop?.active || !geometry.endstopPoints[direction]) {
-        element.hidden = true;
-      } else {
-        placeMarker(element, project(geometry.endstopPoints[direction]), width, height);
-      }
-    }
-    const north = project([0, 0.85, 0]);
-    const base = project([0, 0, 0]);
-    const heading = Math.atan2(north[0] - base[0], base[1] - north[1]);
-    northMarker.style.transform = `rotate(${heading}rad)`;
-
-    sunMarker.hidden = true;
-    if (Number.isFinite(pose.sun_azimuth) && pose.sun_elevation > 0) {
-      const azimuth = degrees(pose.sun_azimuth);
-      const elevation = degrees(pose.sun_elevation);
-      const direction = [
-        Math.sin(azimuth) * Math.cos(elevation),
-        Math.cos(azimuth) * Math.cos(elevation),
-        Math.sin(elevation),
-      ];
-      // The compass still shows the sun when the scene's camera faces away.
-      if (dot(camera, direction) <= 0) {
-        placeMarker(sunMarker, project(plus(focus, times(direction, 2.15))), width, height);
-      }
-    }
+    gl.clear(gl.DEPTH_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
+    drawSky(axes, sun, elevation, time);
+    drawTracker(axes, sun, elevation);
+    updateMarkers(axes, width, height);
+    updateCompass(azimuth, hasSun ? elevation : -90);
+    if (interactive || (elevation < -5 && !reducedMotion.matches)) scheduleRender();
   }
 
   function scheduleRender() {
-    if (!frame && !disposed) frame = requestAnimationFrame(render);
+    if (!frame && !disposed && visible) frame = requestAnimationFrame(render);
   }
 
   function selectView(button) {
-    yaw = VIEW_ANGLES[button.dataset.view];
+    selectedView = button.dataset.view;
+    cameraNeedsPreset = true;
+    cameraTransition = reducedMotion.matches ? null : { start: performance.now(), yaw, pitch };
     views.forEach(item => item.setAttribute("aria-pressed", String(item === button)));
     scheduleRender();
   }
-  views.forEach(button => button.addEventListener("click", () => selectView(button), options));
-  canvas.addEventListener("pointerdown", event => { dragX = event.clientX; }, options);
-  canvas.addEventListener("pointermove", event => {
-    if (dragX === null) return;
-    yaw += (event.clientX - dragX) * 0.55;
-    dragX = event.clientX;
-    views.forEach(item => item.setAttribute("aria-pressed", "false"));
-    scheduleRender();
-  }, options);
-  for (const event of ["pointerup", "pointerleave", "pointercancel"]) {
-    canvas.addEventListener(event, () => { dragX = null; }, options);
+
+  function clearPreset() {
+    selectedView = null;
+    cameraTransition = null;
+    views.forEach(button => button.setAttribute("aria-pressed", "false"));
   }
-  const observer = new ResizeObserver(scheduleRender);
-  observer.observe(canvas);
+
+  function orbit(step) {
+    yaw = wrap(yaw - step);
+    clearPreset();
+    scheduleRender();
+  }
+
+  views.forEach(button => button.addEventListener("click", () => selectView(button), options));
+  canvas.addEventListener("pointerdown", event => {
+    if (event.button !== 0 || pointer) return;
+    pointer = { id: event.pointerId, x: event.clientX };
+    canvas.setPointerCapture(event.pointerId);
+  }, options);
+  canvas.addEventListener("pointermove", event => {
+    if (pointer?.id !== event.pointerId || pointer.x === event.clientX) return;
+    orbit((event.clientX - pointer.x) * 0.55);
+    pointer.x = event.clientX;
+  }, options);
+  for (const name of ["pointerup", "pointercancel", "lostpointercapture"]) {
+    canvas.addEventListener(name, event => { if (pointer?.id === event.pointerId) pointer = null; }, options);
+  }
+  canvas.addEventListener("keydown", event => {
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    event.preventDefault();
+    orbit(event.key === "ArrowLeft" ? -12 : 12);
+  }, options);
+  document.addEventListener("visibilitychange", scheduleRender, options);
+  reducedMotion.addEventListener("change", scheduleRender, options);
+  const resize = new ResizeObserver(scheduleRender);
+  resize.observe(canvas);
+  const intersection = new IntersectionObserver(([entry]) => {
+    visible = entry.isIntersecting;
+    if (visible) scheduleRender();
+  });
+  intersection.observe(canvas);
 
   return {
-    setPose(value) {
-      const moved = !pose || pose.tracker_azimuth !== value.tracker_azimuth
-        || pose.tracker_elevation !== value.tracker_elevation;
-      const sunMoved = !pose || pose.sun_azimuth !== value.sun_azimuth
-        || pose.sun_elevation !== value.sun_elevation;
+    setPose(value, context = {}) {
+      const time = performance.now();
+      if (context.latitude !== latitude || context.longitude !== longitude) {
+        ({ latitude, longitude } = context);
+        nextMoonUpdate = 0;
+      }
+      const azimuth = value.tracker_azimuth, elevation = value.tracker_elevation;
+      if (!pose || context.reset || reducedMotion.matches) {
+        segment = { azimuth, elevation, azimuthStep: 0, elevationStep: 0, start: time, duration: 1 };
+        cameraTransition = null;
+        if (!pose || context.reset) {
+          cameraNeedsPreset = true;
+          nextMoonUpdate = 0;
+        }
+      } else if (azimuth !== pose.tracker_azimuth || elevation !== pose.tracker_elevation) {
+        const [fromAzimuth, fromElevation] = at(time);
+        segment = {
+          azimuth: fromAzimuth, elevation: fromElevation,
+          azimuthStep: turn(fromAzimuth, azimuth), elevationStep: elevation - fromElevation,
+          start: time, duration: clamp(time - sampleTime, 520, 2200),
+        };
+      }
+      sampleTime = time;
       pose = value;
-      if (moved) {
-        geometry = createTrackerGeometry(pose);
-        upload("equipment", geometry.equipment);
-        upload("foundation", geometry.foundation);
-        shadowSource = new Float32Array(geometry.foundation.length + geometry.equipment.length);
-        shadowSource.set(geometry.foundation);
-        shadowSource.set(geometry.equipment, geometry.foundation.length);
-      }
-      if (moved || sunMoved) {
-        upload("shadow", projectShadow(shadowSource, pose.sun_azimuth, pose.sun_elevation));
-      }
       scheduleRender();
     },
     dispose() {
       disposed = true;
       subscriptions.abort();
-      observer.disconnect();
+      resize.disconnect();
+      intersection.disconnect();
       if (frame) cancelAnimationFrame(frame);
-      Object.values(buffers).forEach(buffer => gl.deleteBuffer(buffer));
-      gl.deleteProgram(program);
+      gl.deleteBuffer(skyBuffer);
+      parts.forEach(({ buffer }) => gl.deleteBuffer(buffer));
+      gl.deleteProgram(sky.program);
+      gl.deleteProgram(tracker.program);
     },
   };
 }

@@ -18,4 +18,8 @@ Une carte 3D pour suivre un traqueur solaire Flore Solaris. Elle affiche la posi
 
 La carte **Flore Solaris** peut aussi être ajoutée à un tableau de bord existant.
 
+Fais glisser la scène pour tourner autour du traqueur. Les boutons **Face panneaux** et **Dos panneaux** alignent la caméra sur sa position. La flèche verte de la boussole indique la direction des panneaux et le point orange indique celle du soleil.
+
+Le ciel et l’éclairage du paysage suivent la hauteur du soleil fournie par le traqueur. La position de la Lune est estimée à partir du lieu configuré dans Home Assistant et de l’heure du navigateur.
+
 L’intégration lit les données existantes par HTTP sur le réseau local. Le modèle mécanique représente un traqueur à axes séparés. L’affichage 3D utilise WebGL.

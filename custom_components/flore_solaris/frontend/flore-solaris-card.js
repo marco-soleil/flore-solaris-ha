@@ -44,7 +44,7 @@ template.innerHTML = `
   canvas { display: block; width: 100%; aspect-ratio: 1.76; min-height: 225px; max-height: 510px; height: auto; touch-action: pan-y; cursor: grab; }
   canvas:active { cursor: grabbing; }
   .stage[data-offline] canvas { opacity: .48; }
-  .stage[data-offline] .markers, .stage[data-offline] .compass, .stage[data-offline] .ground-north { visibility: hidden; }
+  .stage[data-offline] .markers, .stage[data-offline] .compass { visibility: hidden; }
   .markers { position: absolute; inset: 0; pointer-events: none; }
   .marker { position: absolute; display: flex; align-items: center; gap: 5px; transform: translate(-6px, -50%); }
   .marker::before { content: ""; width: 9px; height: 9px; border: 2px solid #fff3d4; border-radius: 50%; background: #e87735; box-shadow: 0 0 0 3px #f4a05256, 0 0 14px 4px #fa923b65; }
@@ -52,12 +52,29 @@ template.innerHTML = `
   .views { position: absolute; bottom: 10px; right: 10px; display: flex; gap: 3px; padding: 3px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
   button { min-height: 40px; padding: 4px 10px; border: 0; border-radius: 7px; background: transparent; color: inherit; font: inherit; cursor: pointer; }
   button[aria-pressed="true"] { background: var(--selected); color: var(--selected-ink); }
-  .compass { position: absolute; top: 12px; right: 12px; width: 66px; height: 66px; border: 1px solid var(--line); border-radius: 50%; background: var(--surface); }
-  .compass-n { position: absolute; top: 1px; left: 50%; transform: translateX(-50%); font-size: 10px; }
-  .compass-center, .compass-sun { position: absolute; width: 5px; height: 5px; left: 50%; top: 50%; border-radius: 50%; transform: translate(-50%, -50%); background: var(--quiet); }
-  .compass-sun { width: 11px; height: 11px; background: #e8842e; box-shadow: 0 0 0 3px #f7a43c55; }
-  .scene-sun { position: absolute; width: 17px; height: 17px; border-radius: 50%; pointer-events: none; transform: translate(-50%, -50%); background: #ffd179; box-shadow: 0 0 14px 6px #ffbd5b88; }
-  .ground-north { position: absolute; left: 14px; bottom: 13px; width: 26px; height: 26px; display: grid; place-items: center; border-radius: 50%; color: var(--quiet); background: var(--surface); font-weight: 600; }
+  .compass { position: absolute; top: 10px; right: 10px; display: grid; justify-items: center;
+    gap: 5px; padding: 6px 8px; border: 1px solid #d5edf152; border-radius: 12px;
+    background: #122126eb; color: #e7f2ee; pointer-events: none; }
+  .compass-dial { position: relative; width: 77px; aspect-ratio: 1; border: 1px solid #a9c5cc70;
+    border-radius: 50%; background: radial-gradient(circle, transparent 57%, #a9c5cc27 58%, transparent 60%); }
+  .compass-dial::before { content: ""; position: absolute; top: -4px; left: calc(50% - 3px);
+    border: 3px solid transparent; border-top-color: #edf5f2; }
+  .compass [data-bearing], .compass-sun { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); }
+  .compass [data-bearing] { font-size: 10px; font-weight: 650; color: #b7c8c9; }
+  .compass [data-bearing="0"] { color: #fff; }
+  .compass-sun { width: 8px; height: 8px; border-radius: 50%; background: #ffba68; box-shadow: 0 0 0 2px #ffba6844; }
+  .compass-tracker { position: absolute; left: calc(50% - 4px); bottom: 50%; width: 8px; height: 20px;
+    background: #8de2bb; clip-path: polygon(50% 0, 100% 100%, 50% 82%, 0 100%); transform-origin: 50% 100%; }
+  .compass-heading { font-size: 11px; font-weight: 650; font-variant-numeric: tabular-nums; }
+  .compass-legend { display: flex; gap: 7px; color: #d3e2dd; font-size: 10px; }
+  .compass-legend .pv { color: #8de2bb; }
+  .compass-legend .sun { color: #ffba68; }
+  @media (max-width: 550px) {
+    .compass { top: 7px; right: 7px; gap: 3px; padding: 4px 5px; }
+    .compass-dial { width: 59px; }
+    .compass-tracker { height: 15px; }
+    .views { bottom: 7px; right: 7px; }
+  }
   footer { padding: 12px 18px; }
   .measures { display: flex; flex-wrap: wrap; gap: 6px 16px; }
   .measure { color: var(--quiet); font-size: 12px; }
@@ -73,22 +90,26 @@ template.innerHTML = `
     <div class="controls"><slot name="tracker"></slot><span class="status"></span></div>
   </header>
   <div class="stage">
-    <canvas role="img" aria-label="Modèle 3D du traqueur solaire"></canvas>
+    <canvas role="img" tabindex="0" aria-label="Traqueur solaire en 3D. Glisse ou utilise les flèches pour tourner la vue."></canvas>
     <p class="fallback" hidden>Affichage 3D indisponible sur ce navigateur.</p>
     <div class="markers" aria-hidden="true">
       <div class="marker" data-marker="east" hidden><span>Est</span></div>
       <div class="marker" data-marker="west" hidden><span>Ouest</span></div>
       <div class="marker" data-marker="north" hidden><span>Nord</span></div>
       <div class="marker" data-marker="south" hidden><span>Sud</span></div>
-      <span class="scene-sun" hidden></span>
     </div>
-    <div class="compass" aria-hidden="true">
-      <span class="compass-n">N</span><span class="compass-center"></span><span class="compass-sun" hidden></span>
+    <div class="compass" role="img" aria-label="Boussole relative à la vue. La flèche verte indique les panneaux et le point orange le soleil.">
+      <div class="compass-dial" aria-hidden="true">
+        <span data-bearing="0">N</span><span data-bearing="90">E</span>
+        <span data-bearing="180">S</span><span data-bearing="270">O</span>
+        <span class="compass-tracker"></span><span class="compass-sun" hidden></span>
+      </div>
+      <div class="compass-heading" aria-hidden="true"></div>
+      <div class="compass-legend" aria-hidden="true"><span><b class="pv">▲</b> PV</span><span><b class="sun">●</b> Soleil</span></div>
     </div>
-    <span class="ground-north" aria-label="Orientation du nord">↑</span>
     <div class="views" role="group" aria-label="Angle de vue du traqueur">
-      <button type="button" data-view="front" aria-pressed="true">Avant</button>
-      <button type="button" data-view="rear" aria-pressed="false">Arrière</button>
+      <button type="button" data-view="front" aria-pressed="true">Face panneaux</button>
+      <button type="button" data-view="rear" aria-pressed="false">Dos panneaux</button>
     </div>
   </div>
   <footer>
@@ -145,10 +166,9 @@ class FloreSolarisCard extends HTMLElement {
   connectedCallback() {
     if (!this._scene) {
       try {
-        this._scene = createSolarScene(
-          this._canvas, this._markers, this.shadowRoot.querySelector(".ground-north"),
-          this.shadowRoot.querySelector(".scene-sun"), this._views,
-        );
+        this._scene = createSolarScene(this._canvas, {
+          markers: this._markers, compass: this.shadowRoot.querySelector(".compass"), views: this._views,
+        });
       } catch (error) {
         console.error("Flore Solaris", error);
       }
@@ -172,9 +192,13 @@ class FloreSolarisCard extends HTMLElement {
     if (!this._config || !this._hass) return;
     const entity = this._config.entity || configuredEntity(this._hass);
     const state = entity ? this._hass.states[entity] : undefined;
-    if (!force && this._hasRendered && state === this._previousState) return;
+    const { latitude, longitude } = this._hass.config ?? {};
+    if (!force && this._hasRendered && state === this._previousState
+      && latitude === this._latitude && longitude === this._longitude) return;
     this._hasRendered = true;
     this._previousState = state;
+    this._latitude = latitude;
+    this._longitude = longitude;
     const root = this.shadowRoot;
     const attributes = state?.attributes;
     const available = isTracker(state)
@@ -188,6 +212,7 @@ class FloreSolarisCard extends HTMLElement {
     status.textContent = available
       ? attributes.moving && !attributes.alarm && !attributes.safety ? "En mouvement" : state.state
       : "Indisponible";
+    const reset = this._stage.hasAttribute("data-offline") || this._shownEntity !== entity;
     this._stage.toggleAttribute("data-offline", !available);
     const message = available
       ? attributes.message || ""
@@ -202,14 +227,6 @@ class FloreSolarisCard extends HTMLElement {
     const hasSun = Number.isFinite(azimuth) && Number.isFinite(elevation);
     this._stage.toggleAttribute("data-night", hasSun && elevation <= 0);
     this._field("sun", hasSun ? `${displayAngle(azimuth)} / ${displayAngle(elevation)}` : "—");
-    const sun = root.querySelector(".compass-sun");
-    sun.hidden = !hasSun || elevation <= 0;
-    if (!sun.hidden) {
-      const bearing = azimuth * Math.PI / 180;
-      const radius = 39 * (1 - elevation / 90);
-      sun.style.left = `${50 + Math.sin(bearing) * radius}%`;
-      sun.style.top = `${50 - Math.cos(bearing) * radius}%`;
-    }
 
     for (const [field, unit] of Object.entries({
       wind: "km/h", temperature: "°C", humidity: "%", voltage: "V",
@@ -229,7 +246,10 @@ class FloreSolarisCard extends HTMLElement {
       label.textContent = `Butée ${DIRECTIONS[direction]}${stop.mode === "hall" ? " · Hall actif" : ""}`;
       return label;
     }));
-    if (available) this._scene?.setPose(attributes);
+    if (available) {
+      this._scene?.setPose(attributes, { reset, latitude, longitude });
+      this._shownEntity = entity;
+    }
   }
 }
 

@@ -11,8 +11,9 @@ export const zAxis = [0, 0, 1];
 const xAxis = [1, 0, 0];
 const yAxis = [0, 1, 0];
 const worldAxes = [xAxis, yAxis, zAxis];
+export const HINGE_HEIGHT = 1.91;
 
-export function createTrackerGeometry(pose) {
+export function createTrackerGeometry(pose, { linkagesOnly = false } = {}) {
   const azimuth = degrees(pose.tracker_azimuth);
   const elevation = degrees(pose.tracker_elevation);
   const front = [Math.sin(azimuth), Math.cos(azimuth), 0];
@@ -21,7 +22,7 @@ export function createTrackerGeometry(pose) {
   const upPanel = plus(times(front, -Math.sin(elevation)), times(zAxis, Math.cos(elevation)));
   const panelAxes = [across, upPanel, normal];
   const swivelAxes = [times(across, -1), front, zAxis];
-  const hinge = [0, 0, 1.91];
+  const hinge = [0, 0, HINGE_HEIGHT];
   const panelCenter = plus(hinge, times(normal, 0.22));
   const point = (u, v, d) => plus(plus(plus(panelCenter, times(across, u)), times(upPanel, v)), times(normal, d));
   const mastPoint = (u, v, z) => plus([0, 0, z], plus(times(across, u), times(front, v)));
@@ -36,8 +37,8 @@ export function createTrackerGeometry(pose) {
     glass: [0.10, 0.24, 0.33], busbar: [0.47, 0.61, 0.66],
     brass: [0.64, 0.49, 0.25], connector: [0.16, 0.23, 0.25]
   };
-  const vertices = [];
-  const furniture = [];
+  const base = [], swivel = [], panels = [], linkages = [];
+  let vertices = base;
 
   function triangle(a, b, c, material, brightness = 1, target = vertices) {
     const n = unit(cross(minus(b, a), minus(c, a)));
@@ -107,49 +108,67 @@ export function createTrackerGeometry(pose) {
     box(point(middle, 0.21, -0.071), [0.13, 0.073, 0.043], panelAxes, materials.connector);
   }
 
-  box([0, 0, 0.047], [0.43, 0.43, 0.047], worldAxes, materials.concrete, materials.concreteTop, furniture);
-  box([0, 0, 0.111], [0.26, 0.24, 0.025], worldAxes, materials.steel, materials.galvanized);
-  for (const x of [-0.20, 0.20]) {
-    for (const y of [-0.18, 0.18]) {
-      tube([x,y,0.12], [x,y,0.153], 0.026, materials.chrome, 6);
+  if (!linkagesOnly) {
+    box([0, 0, 0.047], [0.43, 0.43, 0.047], worldAxes, materials.concrete, materials.concreteTop);
+    box([0, 0, 0.111], [0.26, 0.24, 0.025], worldAxes, materials.steel, materials.galvanized);
+    for (const x of [-0.20, 0.20]) {
+      for (const y of [-0.18, 0.18]) {
+        tube([x,y,0.12], [x,y,0.153], 0.026, materials.chrome, 6);
+      }
     }
+    tube([0,0,0.13], [0,0,1.77], 0.095, materials.galvanized);
+    tube([0,0,1.53], [0,0,1.78], 0.125, materials.support);
+    tube([0,0,1.78], hinge, 0.077, materials.chrome);
+
+    vertices = swivel;
+    tube(mastPoint(-0.02, 0, 1.87), mastPoint(-0.27, 0, 1.87), 0.060, materials.galvanized);
+    box(mastPoint(-0.33, 0, 1.88), [0.095,0.125,0.112], swivelAxes, materials.support, materials.steel);
+    tube(mastPoint(-0.43, 0, 1.87), mastPoint(-0.53, 0, 1.87), 0.076, materials.steel);
+    tube([0,0,0.67], [0,0,0.78], 0.106, materials.steel);
+    for (const side of [-1, 1]) {
+      box(mastPoint(side * 0.042, -0.105, 0.73), [0.013, 0.042, 0.041], swivelAxes, materials.steel);
+    }
+
+    vertices = panels;
+    for (const v of [-0.44, 0.46]) {
+      box(point(0, v, -0.105), [1.32, 0.035, 0.045], panelAxes, materials.support, materials.galvanized);
+    }
+    for (const u of [-0.72, 0.72]) {
+      box(point(u, 0, -0.153), [0.030, 0.60, 0.031], panelAxes, materials.steel);
+    }
+    box(point(0, 0.46, -0.224), [0.040, 0.032, 0.119], panelAxes, materials.steel);
+    blade(-1.35, -0.018);
+    blade(0.018, 1.35);
   }
-  tube([0,0,0.13], [0,0,1.77], 0.095, materials.galvanized);
-  tube([0,0,1.53], [0,0,1.78], 0.125, materials.support);
-  tube([0,0,1.78], [0,0,1.91], 0.077, materials.chrome);
-  tube(mastPoint(-0.02, 0, 1.87), mastPoint(-0.27, 0, 1.87), 0.060, materials.galvanized);
-  box(mastPoint(-0.33, 0, 1.88), [0.095,0.125,0.112], swivelAxes, materials.support, materials.steel);
-  tube(mastPoint(-0.43, 0, 1.87), mastPoint(-0.53, 0, 1.87), 0.076, materials.steel);
-  tube(mastPoint(0.02, 0, 1.91), point(0, 0, -0.12), 0.068, materials.chrome);
-  for (const v of [-0.44, 0.46]) {
-    box(point(0, v, -0.105), [1.32, 0.035, 0.045], panelAxes, materials.support, materials.galvanized);
-  }
+
+  vertices = linkages;
+  tube(mastPoint(0.02, 0, HINGE_HEIGHT), point(0, 0, -0.12), 0.068, materials.chrome, 12);
   for (const u of [-0.72, 0.72]) {
-    box(point(u, 0, -0.153), [0.030, 0.60, 0.031], panelAxes, materials.steel);
     tube(mastPoint(0, 0.03, 1.80), point(u, -0.44, -0.18), 0.032, materials.support, 8);
   }
-  blade(-1.35, -0.018);
-  blade(0.018, 1.35);
 
-  const jackLow = mastPoint(-0.12, -0.11, 0.72);
-  const jackHigh = point(-0.70, -0.56, -0.20);
-  const barrelEnd = midpoint(jackLow, jackHigh, 0.65);
-  tube(jackLow, barrelEnd, 0.069, materials.chrome);
-  tube(jackLow, midpoint(jackLow, jackHigh, 0.18), 0.084, materials.support);
-  tube(barrelEnd, jackHigh, 0.032, materials.chrome);
-  tube(midpoint(jackLow, jackHigh, 0.59), barrelEnd, 0.077, materials.steel);
+  const jackLow = mastPoint(0, -0.12, 0.73);
+  const jackHigh = point(0, 0.46, -0.34);
+  const length = Math.hypot(...minus(jackHigh, jackLow));
+  const barrelEnd = midpoint(jackLow, jackHigh, Math.min(0.78, 0.89 / length));
+  tube(jackLow, barrelEnd, 0.043, materials.chrome, 14);
+  tube(jackLow, midpoint(jackLow, barrelEnd, 0.23), 0.053, materials.support, 12);
+  tube(barrelEnd, jackHigh, 0.019, materials.chrome, 12);
+  tube(midpoint(jackLow, barrelEnd, 0.91), barrelEnd, 0.048, materials.steel, 12);
   for (const joint of [jackLow, jackHigh]) {
-    tube(plus(joint, times(across, -0.075)), plus(joint, times(across, 0.075)), 0.033, materials.chrome);
+    tube(plus(joint, times(across, -0.061)), plus(joint, times(across, 0.061)), 0.022, materials.chrome, 10);
   }
-  const sensor = plus(midpoint(jackLow, jackHigh, 0.14), times(across, -0.080));
-  box(sensor, [0.024,0.047,0.030], swivelAxes, materials.rubber);
-  const cable = [sensor, mastPoint(-0.29,-0.15,0.72), mastPoint(-0.23,-0.21,0.49), mastPoint(-0.12,-0.12,0.47), mastPoint(-0.10,-0.11,0.90), mastPoint(-0.10,-0.10,1.46)];
+  const sensor = plus(midpoint(jackLow, barrelEnd, 0.20), times(across, -0.048));
+  box(sensor, [0.016,0.033,0.021], swivelAxes, materials.rubber);
+  const cable = [sensor, mastPoint(-0.07,-0.19,0.70), mastPoint(-0.08,-0.16,0.53), mastPoint(-0.07,-0.07,0.57), mastPoint(-0.07,-0.07,1.45)];
   for (let i = 1; i < cable.length; i += 1) {
-    tube(cable[i - 1], cable[i], 0.013, materials.rubber, 8);
+    tube(cable[i - 1], cable[i], 0.009, materials.rubber, 8);
   }
   return {
-    equipment: new Float32Array(vertices),
-    foundation: new Float32Array(furniture),
+    base: new Float32Array(base),
+    swivel: new Float32Array(swivel),
+    panels: new Float32Array(panels),
+    linkages: new Float32Array(linkages),
     endstopPoints: {
       east: mastPoint(-0.49, 0.07, 1.87),
       west: mastPoint(-0.11, 0.09, 1.74),
