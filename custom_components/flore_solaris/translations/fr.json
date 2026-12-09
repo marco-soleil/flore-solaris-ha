@@ -1,7 +1,7 @@
 {
   "selector": {
     "energy_source": {"options": {"auto": "Automatique", "jsy_2": "JSY · canal 2", "entities": "Capteurs Home Assistant", "none": "Masquer"}},
-    "discovered_address": {"options": {"manual": "Flore Solaris · saisir une adresse", "other": "Autre traqueur"}},
+    "discovered_address": {"options": {"manual": "Saisir une autre adresse IP", "other": "Configuration avancée par entités"}},
     "elevation_reference": {"options": {"from_vertical": "0° panneau vertical, 90° à plat", "from_flat": "0° à plat, 90° panneau vertical"}},
     "tracking_type": {"options": {"separate": "Deux axes séparés", "combined": "Deux axes combinés", "horizontal": "Axe horizontal", "vertical": "Axe vertical"}}
   },
@@ -9,13 +9,23 @@
     "initiate_flow": {"user": "Ajouter un traqueur"},
     "step": {
       "select_tracker": {
-        "title": "Ajouter un traqueur solaire",
-        "description": "Choisis un Flore Solaris détecté ou un autre traqueur à partir de ses entités Home Assistant.",
-        "data": {"address": "Traqueur"}
+        "title": "Choisir un traqueur",
+        "description": "Sélectionne une adresse IP ou saisis-en une autre.",
+        "data": {"address": "Adresse IP"}
       },
       "choose_type": {
         "title": "Ajouter un traqueur solaire",
-        "menu_options": {"manual": "Flore Solaris · saisir une adresse", "other": "Autre traqueur"}
+        "menu_options": {"manual": "Saisir une adresse IP", "other": "Configuration avancée par entités"}
+      },
+      "generic_address": {
+        "title": "Ajouter le traqueur à l’adresse {address}",
+        "description": "Aucune donnée Flore Solaris reçue. Tu peux créer le traqueur et choisir ses mesures depuis l’éditeur de la carte.",
+        "menu_options": {"generic": "Continuer avec les mesures Home Assistant", "manual": "Choisir une autre adresse"}
+      },
+      "protected_address": {
+        "title": "Accès protégé à l’adresse {address}",
+        "description": "Renseigne le mot de passe web d’un Flore Solaris ou continue avec les entités Home Assistant pour un autre appareil.",
+        "menu_options": {"password": "Saisir le mot de passe web", "generic": "Continuer avec les mesures Home Assistant", "manual": "Choisir une autre adresse"}
       },
       "other": {
         "title": "Autre traqueur",
@@ -44,9 +54,9 @@
         "data": {"password": "Mot de passe web"}
       },
       "user": {
-        "title": "Ajouter ton traqueur Flore Solaris",
-        "description": "Indique l’adresse locale du traqueur. Le mot de passe est celui de son interface web, si l’accès protégé est activé.",
-        "data": {"address": "Adresse du traqueur", "password": "Mot de passe web"}
+        "title": "Ajouter un traqueur par IP",
+        "description": "Saisis l’adresse locale du traqueur. Pour un Flore Solaris protégé, tu peux aussi indiquer son mot de passe web.",
+        "data": {"address": "Adresse IP du traqueur", "password": "Mot de passe web"}
       },
       "reconfigure": {
         "title": "Modifier la connexion au traqueur",

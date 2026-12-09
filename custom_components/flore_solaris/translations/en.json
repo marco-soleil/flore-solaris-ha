@@ -1,7 +1,7 @@
 {
   "selector": {
     "energy_source": {"options": {"auto": "Automatic", "jsy_2": "JSY · channel 2", "entities": "Home Assistant sensors", "none": "Hide"}},
-    "discovered_address": {"options": {"manual": "Flore Solaris · enter an address", "other": "Other tracker"}},
+    "discovered_address": {"options": {"manual": "Enter another IP address", "other": "Advanced entity configuration"}},
     "elevation_reference": {"options": {"from_vertical": "0° vertical panel, 90° flat", "from_flat": "0° flat, 90° vertical panel"}},
     "tracking_type": {"options": {"separate": "Separate dual axes", "combined": "Combined dual axes", "horizontal": "Horizontal axis", "vertical": "Vertical axis"}}
   },
@@ -9,13 +9,23 @@
     "initiate_flow": {"user": "Add a tracker"},
     "step": {
       "select_tracker": {
-        "title": "Add a solar tracker",
-        "description": "Choose a discovered Flore Solaris tracker or use Home Assistant entities for another tracker.",
-        "data": {"address": "Tracker"}
+        "title": "Choose a tracker",
+        "description": "Select an IP address or enter a different one.",
+        "data": {"address": "IP address"}
       },
       "choose_type": {
         "title": "Add a solar tracker",
-        "menu_options": {"manual": "Flore Solaris · enter an address", "other": "Other tracker"}
+        "menu_options": {"manual": "Enter an IP address", "other": "Advanced entity configuration"}
+      },
+      "generic_address": {
+        "title": "Add the tracker at {address}",
+        "description": "No Flore Solaris data was received. You can add the tracker and select its measurements in the card editor.",
+        "menu_options": {"generic": "Continue with Home Assistant measurements", "manual": "Choose a different address"}
+      },
+      "protected_address": {
+        "title": "Protected access at {address}",
+        "description": "Enter the web password for a Flore Solaris tracker, or continue with Home Assistant entities for a different device.",
+        "menu_options": {"password": "Enter the web password", "generic": "Continue with Home Assistant measurements", "manual": "Choose a different address"}
       },
       "other": {
         "title": "Other tracker",
@@ -44,9 +54,9 @@
         "data": {"password": "Web password"}
       },
       "user": {
-        "title": "Add a Flore Solaris tracker",
-        "description": "Enter the local tracker address and its web password if protected access is enabled.",
-        "data": {"address": "Tracker address", "password": "Web password"}
+        "title": "Add a tracker by IP address",
+        "description": "Enter the local tracker address. For a protected Flore Solaris tracker, you can also enter its web password.",
+        "data": {"address": "Tracker IP address", "password": "Web password"}
       },
       "reconfigure": {
         "title": "Update the tracker connection",

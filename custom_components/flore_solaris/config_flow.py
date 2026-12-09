@@ -1,5 +1,7 @@
 """Configure a tracker over local HTTP or from Home Assistant entities."""
 
+from collections.abc import Mapping
+from ipaddress import ip_address
 from urllib.parse import urlsplit
 
 import probatio
@@ -8,6 +10,7 @@ import voluptuous as vol
 from homeassistant import config_entries
 from homeassistant.const import CONF_NAME, CONF_PASSWORD, STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.data_entry_flow import section
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.selector import EntitySelector, SelectSelector, TextSelector
 
@@ -58,11 +61,31 @@ OTHER_TRACKER_SCHEMA = probatio.Schema({
 })
 
 
+def _known_addresses(hass) -> dict[str, str]:
+    """Offer local IP addresses already associated with HA devices."""
+    devices = dr.async_get(hass).devices
+    addresses = {}
+    for device in devices.values() if isinstance(devices, Mapping) else devices:
+        if not device.configuration_url or device.disabled_by:
+            continue
+        try:
+            url = urlsplit(device.configuration_url)
+            ip = ip_address(url.hostname or "")
+            if not ip.is_private or ip.is_loopback or ip.is_unspecified:
+                continue
+            address = normalize_address(f"{url.scheme}://{url.netloc}")
+        except ValueError:
+            continue
+        addresses.setdefault(address, device.name_by_user or device.name or str(ip))
+    return addresses
+
+
 class FloreSolarisConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     """Discover a tracker or map a set of Home Assistant entities."""
 
     VERSION = 1
     _pending_address: str
+    _detected: frozenset[str] = frozenset()
 
     @staticmethod
     def async_get_options_flow(config_entry):
@@ -74,20 +97,27 @@ class FloreSolarisConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             addresses = {entry.data[CONF_ADDRESS] for entry in configured if CONF_ADDRESS in entry.data}
             device_ids = {entry.unique_id for entry in configured if entry.unique_id}
             discovered = await async_discover_trackers(self.hass)
-            trackers = [
-                address
+            self._detected = frozenset(discovered)
+            trackers = {
+                address: f"{urlsplit(address).netloc} · Flore Solaris"
                 for address, device_id in discovered.items()
                 if address not in addresses and device_id not in device_ids
-            ]
+            }
+            other_addresses = {
+                address: f"{urlsplit(address).netloc} · {name}"
+                for address, name in sorted(_known_addresses(self.hass).items())
+                if address not in addresses and address not in discovered
+            }
+            trackers.update(other_addresses)
             if trackers:
                 options = [
-                    {"value": address, "label": address.removeprefix("http://")}
-                    for address in trackers
+                    {"value": address, "label": label}
+                    for address, label in trackers.items()
                 ]
                 options.append({"value": "manual", "label": "IP / URL"})
-                options.append({"value": "other", "label": "Autre traqueur"})
+                options.append({"value": "other", "label": "Configuration avancée"})
                 field = (
-                    vol.Required(CONF_ADDRESS, default=trackers[0])
+                    vol.Required(CONF_ADDRESS, default=next(iter(trackers)))
                     if len(trackers) == 1
                     else vol.Required(CONF_ADDRESS)
                 )
@@ -115,6 +145,34 @@ class FloreSolarisConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
     async def async_step_manual(self, user_input=None):
         return await self._form("user", user_input)
+
+    async def async_step_generic_address(self, user_input=None):
+        return self.async_show_menu(
+            step_id="generic_address",
+            menu_options=["generic", "manual"],
+            description_placeholders={"address": urlsplit(self._pending_address).netloc},
+        )
+
+    async def async_step_protected_address(self, user_input=None):
+        return self.async_show_menu(
+            step_id="protected_address",
+            menu_options=["password", "generic", "manual"],
+            description_placeholders={"address": urlsplit(self._pending_address).netloc},
+        )
+
+    async def async_step_generic(self, user_input=None):
+        address = self._pending_address
+        await self.async_set_unique_id(f"address:{address}")
+        self._abort_if_unique_id_configured()
+        return self.async_create_entry(
+            title=f"Traqueur · {urlsplit(address).netloc}",
+            data={
+                CONF_ADDRESS: address,
+                CONF_ENTITIES: {},
+                CONF_TRACKING_TYPE: "separate",
+                CONF_ELEVATION_REFERENCE: ELEVATION_FROM_VERTICAL,
+            },
+        )
 
     async def async_step_other(self, user_input=None):
         entry = self._get_reconfigure_entry() if self.source == config_entries.SOURCE_RECONFIGURE else None
@@ -161,7 +219,8 @@ class FloreSolarisConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 if azimuth == elevation:
                     errors[CONF_TRACKER_ELEVATION] = "same_input"
                 else:
-                    unique_id = f"entities:{azimuth}:{elevation}"
+                    address = entry.data.get(CONF_ADDRESS) if entry else None
+                    unique_id = entry.unique_id if entry and address else f"entities:{azimuth}:{elevation}"
                     await self.async_set_unique_id(unique_id)
                     existing = self.hass.config_entries.async_entry_for_domain_unique_id(DOMAIN, unique_id)
                     if existing and (entry is None or existing.entry_id != entry.entry_id):
@@ -173,6 +232,8 @@ class FloreSolarisConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                         CONF_ELEVATION_REFERENCE: user_input[CONF_ELEVATION_REFERENCE],
                     }
                     if entry:
+                        if address:
+                            data[CONF_ADDRESS] = address
                         return self.async_update_reload_and_abort(entry, title=title, unique_id=unique_id, data=data)
                     return self.async_create_entry(title=title, data=data)
         elif entry:
@@ -215,6 +276,11 @@ class FloreSolarisConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             except ValueError:
                 errors[CONF_ADDRESS] = "invalid_address"
             else:
+                if entry is None and any(
+                    configured.data.get(CONF_ADDRESS) == data[CONF_ADDRESS]
+                    for configured in self.hass.config_entries.async_entries(DOMAIN)
+                ):
+                    return self.async_abort(reason="already_configured")
                 client = create_client(
                     self.hass, data[CONF_ADDRESS], data[CONF_PASSWORD], auto_cleanup=False
                 )
@@ -243,7 +309,15 @@ class FloreSolarisConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     and not data[CONF_PASSWORD]
                 ):
                     self._pending_address = data[CONF_ADDRESS]
+                    if data[CONF_ADDRESS] not in self._detected:
+                        return await self.async_step_protected_address()
                     return await self.async_step_password()
+                if (
+                    step == "user" and errors.get("base") == "cannot_connect"
+                    and not data[CONF_PASSWORD] and data[CONF_ADDRESS] not in self._detected
+                ):
+                    self._pending_address = data[CONF_ADDRESS]
+                    return await self.async_step_generic_address()
 
         schema = {}
         if step not in ("reauth_confirm", "password"):

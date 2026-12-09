@@ -13,12 +13,20 @@ Une carte 3D pour suivre un traqueur solaire Flore Solaris ou un modèle déjà 
 
 ## Configuration
 
-1. Configure l’intégration. Pour un Flore Solaris, sélectionne l’appareil détecté ou saisis son adresse locale. Renseigne son mot de passe web si son interface est protégée. Pour un autre modèle, choisis **Autre traqueur**.
+1. Configure l’intégration. Sélectionne une adresse IP proposée ou saisis l’adresse du traqueur. Renseigne le mot de passe web d’un Flore Solaris si son interface est protégée. Pour une autre adresse, choisis **Continuer avec les mesures Home Assistant** si cette option est proposée.
 2. Ouvre **Flore Solaris** dans le menu latéral pour afficher la page 3D. Si plusieurs traqueurs sont connectés, sélectionne celui que tu veux afficher en haut de la page.
 
-La carte **Flore Solaris** peut aussi être ajoutée à un tableau de bord existant.
+### Ajouter la carte à un tableau existant
 
-### Autre traqueur
+Ouvre **Flore Solaris** dans le menu latéral après la première configuration. Dans le tableau de bord de ton choix, clique sur le crayon, puis sur **Ajouter une carte → Par carte**. Recherche **Flore Solaris**, sélectionne **Flore Solaris 3D**, choisis le traqueur et clique sur **Enregistrer**.
+
+### Personnaliser les mesures
+
+Dans l’éditeur de la carte, clique sur **Ajouter une mesure**. Sélectionne une entité dans la liste par appareil ou recherche-la par son nom. Choisis l’affichage dans une vignette du paysage, en ligne ou en colonne dans le bandeau. La grille **Position** détermine son emplacement. Tu peux ajouter une mesure à une vignette existante ou créer une nouvelle vignette. Les mesures d’une même vignette se déplacent ensemble. Les réglages sont enregistrés avec chaque carte.
+
+Si l’IP a été ajoutée pour utiliser les mesures Home Assistant, la carte affiche les mesures que tu sélectionnes. Pour animer le panneau, ouvre **Position du panneau**, choisis les sources d’azimut et d’inclinaison et indique la mécanique.
+
+### Configuration avancée par entités
 
 Sélectionne les entités Home Assistant qui donnent l’azimut et l’inclinaison réels des panneaux. Elles peuvent venir de MQTT, d’ESPHome, de Modbus ou de toute autre intégration. Choisis si le capteur indique 0° panneau à plat ou à la verticale. Une course exprimée en pourcentage doit d’abord être convertie en angle avec une entité étalonnée.
 

@@ -35,6 +35,7 @@ class FloreSolarisSensor(CoordinatorEntity[TrackerCoordinator | EntityTrackerCoo
     def __init__(self, entry: TrackerConfigEntry) -> None:
         super().__init__(entry.runtime_data)
         is_entity_tracker = CONF_ENTITIES in entry.data
+        self._position_from_card = is_entity_tracker and CONF_ADDRESS in entry.data
         identifier = entry.entry_id if is_entity_tracker else entry.unique_id or entry.entry_id
         self._attr_unique_id = f"{identifier}_monitor"
         self._attr_device_info = DeviceInfo(
@@ -66,4 +67,7 @@ class FloreSolarisSensor(CoordinatorEntity[TrackerCoordinator | EntityTrackerCoo
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
-        return {"flore_solaris": True, **self.coordinator.data}
+        attributes = {"flore_solaris": True, **self.coordinator.data}
+        if self._position_from_card:
+            attributes["position_from_card"] = True
+        return attributes
