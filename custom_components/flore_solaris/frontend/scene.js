@@ -1,4 +1,4 @@
-import { createTrackerGeometry, degrees, dot, HINGE_HEIGHT, minus, plus, times, zAxis } from "./geometry.js";
+import { createTrackerGeometry, degrees, dot, ecoPanelTransform, HINGE_HEIGHT, minus, plus, times, zAxis } from "./geometry.js";
 import { moonDirection, skyDirection, SKY_FRAGMENT, SKY_VERTEX } from "./landscape.js";
 
 const VIEWS = { front: { yaw: 24, pitch: 7 }, rear: { yaw: 204, pitch: -8 } };
@@ -82,7 +82,7 @@ function orientMeshes(azimuth, elevation) {
   return [[IDENTITY, ZERO], [swivel, ZERO], [panels, offset], [IDENTITY, ZERO]];
 }
 
-export function createSolarScene(canvas, { markers, compass, views }) {
+export function createSolarScene(canvas, { markers, compass, views, driveType = "separate" }) {
   const gl = canvas.getContext("webgl", { alpha: false, antialias: true, stencil: true });
   if (!gl) return null;
   const cameraUniforms = ["horizontal", "vertical", "camera", "eye", "projection"];
@@ -97,7 +97,10 @@ export function createSolarScene(canvas, { markers, compass, views }) {
   gl.bindBuffer(gl.ARRAY_BUFFER, skyBuffer);
   gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
 
-  const mesh = createTrackerGeometry({ tracker_azimuth: 0, tracker_elevation: 0 });
+  const combined = driveType === "combined";
+  const mesh = createTrackerGeometry({
+    tracker_azimuth: 0, tracker_elevation: combined ? 90 : 0,
+  }, { driveType });
   const parts = ["base", "swivel", "panels", "linkages"].map(name => {
     const buffer = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
@@ -131,16 +134,19 @@ export function createSolarScene(canvas, { markers, compass, views }) {
   function updateGeometry(azimuth, elevation) {
     if (azimuth === angles?.[0] && elevation === angles?.[1]) return;
     angles = [azimuth, elevation];
-    const geometry = createTrackerGeometry({ tracker_azimuth: azimuth, tracker_elevation: elevation }, { linkagesOnly: true });
+    const geometry = createTrackerGeometry({
+      tracker_azimuth: azimuth, tracker_elevation: elevation,
+    }, { linkagesOnly: true, driveType });
     endstopPoints = geometry.endstopPoints;
     gl.bindBuffer(gl.ARRAY_BUFFER, links.buffer);
     gl.bufferSubData(gl.ARRAY_BUFFER, 0, geometry.linkages);
     transforms = orientMeshes(azimuth, elevation);
+    if (combined) transforms[2] = ecoPanelTransform(azimuth, elevation);
   }
 
   function setCamera(time, azimuth) {
     if (!selectedView) return;
-    const preset = VIEWS[selectedView];
+    const preset = combined && selectedView === "rear" ? { yaw: 119, pitch: -10 } : VIEWS[selectedView];
     const targetYaw = azimuth + preset.yaw;
     if (!cameraNeedsPreset && !cameraTransition) {
       if (Math.abs(turn(yaw, targetYaw)) > 35) clearPreset();
@@ -165,8 +171,9 @@ export function createSolarScene(canvas, { markers, compass, views }) {
     const horizontal = [-bearing[1], bearing[0], 0];
     const vertical = plus(times(bearing, -Math.sin(angle)), times(zAxis, Math.cos(angle)));
     const camera = plus(times(bearing, Math.cos(angle)), times(zAxis, Math.sin(angle)));
-    const eye = plus(FOCUS, times(camera, CAMERA_DISTANCE));
-    const scale = CAMERA_DISTANCE / Math.max(1.69, 1.83 / aspect);
+    const compact = aspect < 1.35;
+    const eye = plus(plus(FOCUS, times(camera, CAMERA_DISTANCE)), times(horizontal, compact ? 0.38 : 0));
+    const scale = CAMERA_DISTANCE / Math.max(compact ? 2.1 : 1.90, 2.04 / aspect);
     return { horizontal, vertical, camera, eye, projection: [scale / aspect, scale] };
   }
 
@@ -177,6 +184,7 @@ export function createSolarScene(canvas, { markers, compass, views }) {
 
   function drawParts() {
     parts.forEach(({ buffer, count }, index) => {
+      if (!count) return;
       const [rotation, offset] = transforms[index];
       gl.uniformMatrix3fv(tracker.uniform.rotation, false, rotation);
       gl.uniform3fv(tracker.uniform.offset, offset);
@@ -309,7 +317,7 @@ export function createSolarScene(canvas, { markers, compass, views }) {
     const [azimuth, angle] = at(time);
     updateGeometry(azimuth, angle);
     setCamera(time, azimuth);
-    const dpr = Math.min(window.devicePixelRatio || 1, 1.8, Math.sqrt(1100000 / (width * height)));
+    const dpr = Math.min(Math.max(window.devicePixelRatio || 1, 1.3), 2, Math.sqrt(1550000 / (width * height)));
     const pixelsX = Math.max(1, Math.round(width * dpr)), pixelsY = Math.max(1, Math.round(height * dpr));
     if (canvas.width !== pixelsX || canvas.height !== pixelsY) {
       canvas.width = pixelsX;

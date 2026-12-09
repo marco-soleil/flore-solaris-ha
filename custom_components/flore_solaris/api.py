@@ -169,6 +169,11 @@ class TrackerClient:
     async def read_live(self) -> dict[str, Any]:
         return await self.get_json("data_sun_live.json")
 
+    async def read_wind_peak(self) -> float | None:
+        data = await self.get_json("data_stats_static.json")
+        daily = data.get("VentMaxJour")
+        return _number(daily[0]) if isinstance(daily, list) and daily else None
+
     async def read_identity(self) -> str:
         data = await self.get_json("data_stats_static.json")
         device_id = data.get("ESP_ID")

@@ -30,6 +30,10 @@ Fais glisser la scène pour tourner autour du traqueur. Les boutons **Face panne
 
 Le ciel et l’éclairage du paysage suivent la hauteur du soleil. La position de la Lune est estimée à partir du lieu configuré dans Home Assistant et de l’heure du navigateur.
 
-Les conditions d’une entité météo de Home Assistant modifient le ciel. La section **Météo locale** compare le vent, la température et l’humidité fournis par cette source avec les mesures du traqueur. Si plusieurs sources sont disponibles, choisis celle du site dans la page Flore Solaris ou dans l’éditeur de la carte.
+Les conditions d’une entité météo de Home Assistant modifient le ciel et donnent la direction du vent. La manche à air reflète la vitesse du vent mesurée par le traqueur ou fournie par la météo HA. Clique sur la vitesse pour changer d’unité. Choisis la source météo du site dans la page Flore Solaris ou dans l’éditeur de la carte.
 
-L’intégration lit un Flore Solaris par HTTP sur le réseau local et les autres modèles via leurs entités existantes dans Home Assistant. Le modèle 3D représente une mécanique à deux axes séparés. L’affichage utilise WebGL.
+Dans **Paramètres → Appareils et services → Flore Solaris**, ouvre les options du traqueur pour configurer **Puissance et énergie**. Un Flore Solaris avec JSY affiche par défaut le canal 1 et l’énergie du jour. Tu peux choisir le canal 2, sélectionner tes capteurs Home Assistant (Shelly, micro-onduleur ou autre compteur), ou masquer le bloc. Pour additionner plusieurs valeurs, sélectionne des circuits distincts et des compteurs d’énergie de même période.
+
+La scène affiche les mécaniques à axes séparés et à axes combinés de type Eco-Worthy. En cas de perte des données, la carte indique le temps écoulé depuis la dernière position reçue. Le rendu utilise WebGL.
+
+L’intégration lit un Flore Solaris par HTTP sur le réseau local et les autres modèles via leurs entités existantes dans Home Assistant.

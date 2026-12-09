@@ -12,8 +12,26 @@ const xAxis = [1, 0, 0];
 const yAxis = [0, 1, 0];
 const worldAxes = [xAxis, yAxis, zAxis];
 export const HINGE_HEIGHT = 1.91;
+const ECO_MAST_PIVOT = [0, 0, 1.76];
+const ECO_HINGE_GAP = 0.17;
 
-export function createTrackerGeometry(pose, { linkagesOnly = false } = {}) {
+export function ecoTrackerFrame(azimuth, elevation) {
+  const a = degrees(azimuth), e = degrees(elevation);
+  const normal = [Math.sin(a) * Math.cos(e), Math.cos(a) * Math.cos(e), Math.sin(e)];
+  const yz = Math.hypot(normal[1], normal[2]);
+  const beam = yz > 1e-8 ? [0, normal[2] / yz, -normal[1] / yz] : yAxis;
+  const beamUp = cross(xAxis, beam);
+  const rail = cross(beam, normal);
+  const upperHinge = plus(ECO_MAST_PIVOT, times(beamUp, ECO_HINGE_GAP));
+  return { normal, beam, beamUp, rail, upperHinge };
+}
+
+export function ecoPanelTransform(azimuth, elevation) {
+  const { normal, beam, rail, upperHinge } = ecoTrackerFrame(azimuth, elevation);
+  return [[...rail, ...beam, ...normal], minus(upperHinge, times(normal, ECO_MAST_PIVOT[2] + ECO_HINGE_GAP))];
+}
+
+export function createTrackerGeometry(pose, { linkagesOnly = false, driveType = "separate" } = {}) {
   const azimuth = degrees(pose.tracker_azimuth);
   const elevation = degrees(pose.tracker_elevation);
   const front = [Math.sin(azimuth), Math.cos(azimuth), 0];
@@ -80,11 +98,112 @@ export function createTrackerGeometry(pose, { linkagesOnly = false } = {}) {
     }
   }
 
+  if (driveType === "combined") {
+    // The lower beam pivots on the square mast. The upper frame rolls about
+    // the two hinges along that beam, as in the Eco-Worthy assembly guide.
+    const { beam, beamUp, rail, upperHinge, normal: ecoNormal } =
+      ecoTrackerFrame(pose.tracker_azimuth, pose.tracker_elevation);
+    const lowerAxes = [xAxis, beam, beamUp];
+    const upperAxes = [rail, beam, ecoNormal];
+    const lower = (x, y, z) => plus(ECO_MAST_PIVOT, plus(plus(times(xAxis, x), times(beam, y)), times(beamUp, z)));
+    const upper = (x, y, z) => plus(upperHinge, plus(plus(times(rail, x), times(beam, y)), times(ecoNormal, z)));
+    const zinc = [.67, .70, .69];
+    const railZinc = [.59, .66, .69];
+
+    if (!linkagesOnly) {
+      box([0, 0, .047], [.41, .41, .047], worldAxes, materials.concrete, materials.concreteTop);
+      box([0, 0, .113], [.255, .255, .020], worldAxes, zinc);
+      box([0, 0, .933], [.097, .097, .82], worldAxes, zinc);
+      for (const [dx, dy] of [[0, 1], [1, 0], [0, -1], [-1, 0]]) {
+        const tabX = [-dy, dx, 0];
+        const thickness = times(tabX, .012);
+        const a = [dx * .095, dy * .095, .43], b = [dx * .095, dy * .095, .135];
+        const c = [dx * .238, dy * .238, .135];
+        triangle(plus(a, thickness), plus(b, thickness), plus(c, thickness), zinc);
+        triangle(minus(a, thickness), minus(c, thickness), minus(b, thickness), materials.steel);
+      }
+      for (const x of [-.20, .20]) for (const y of [-.20, 0, .20]) {
+        tube([x, y, .115], [x, y, .165], .020, materials.chrome, 6);
+      }
+      for (const x of [-.083, .083]) {
+        box([x, 0, 1.76], [.016, .099, .12], worldAxes, zinc);
+      }
+      tube([-.12, 0, 1.76], [.12, 0, 1.76], .031, materials.chrome, 12);
+      box([.123, .027, 1.18], [.034, .097, .15], worldAxes, materials.support, materials.steel);
+    }
+
+    vertices = linkages;
+    box(lower(0, 0, 0), [.058, .68, .055], lowerAxes, zinc);
+    box(lower(0, .62, -.32), [.049, .045, .36], lowerAxes, zinc);
+    for (const y of [-.45, .45]) {
+      box(lower(0, y, .105), [.051, .059, .040], lowerAxes, materials.steel);
+      tube(lower(0, y - .073, .17), lower(0, y + .073, .17), .026, materials.chrome, 10);
+    }
+
+    if (!linkagesOnly) {
+      // The panel mesh is built in the flat reference pose and rotated by WebGL.
+      vertices = panels;
+      box(upper(0, 0, .018), [.061, .73, .055], upperAxes, zinc);
+      for (const y of [-.45, .45]) {
+        box(upper(0, y, .105), [1.50, .045, .035], upperAxes, zinc);
+      }
+      for (const x of [-1.12, -.37, .37, 1.12]) {
+        box(upper(x, 0, .155), [.025, .86, .025], upperAxes, railZinc);
+      }
+
+      for (const x of [-.765, .765]) {
+        for (const y of [-.448, .448]) {
+          box(upper(x, y, .199), [.738, .429, .018], upperAxes, materials.backsheet, materials.cellBed);
+          for (const side of [-1, 1]) {
+            box(upper(x + side * .736, y, .209), [.014, .44, .029], upperAxes, zinc);
+            box(upper(x, y + side * .424, .209), [.721, .014, .029], upperAxes, zinc);
+          }
+          for (let col = 0; col < 9; col++) for (let row = 0; row < 5; row++) {
+            const left = x - .69 + col * .154, low = y - .375 + row * .151;
+            face([upper(left, low, .222), upper(left + .145, low, .222),
+              upper(left + .145, low + .141, .222), upper(left, low + .141, .222)],
+              materials.glass, .90 + ((row * 7 + col * 13) % 8) * .023);
+          }
+        }
+      }
+    }
+
+    vertices = linkages;
+
+    function actuator(foot, head, bodyLength, motorSide) {
+      const along = unit(minus(head, foot));
+      const collar = plus(foot, times(along, Math.min(bodyLength, Math.hypot(...minus(head, foot)) * .8)));
+      tube(foot, collar, .035, materials.chrome, 14);
+      tube(midpoint(foot, collar, .93), collar, .040, materials.rubber, 14);
+      tube(collar, head, .015, materials.chrome, 12);
+      const motorBase = plus(plus(foot, times(motorSide, .054)), times(along, .025));
+      tube(motorBase, plus(motorBase, times(along, .17)), .039, materials.steel, 12);
+      for (const point of [foot, head]) {
+        tube(plus(point, times(motorSide, -.048)), plus(point, times(motorSide, .048)), .023, materials.chrome, 10);
+      }
+    }
+
+    const southFoot = [0, -.125, 1.17], southHead = lower(0, -.55, -.075);
+    const westFoot = lower(-.029, .62, -.65), westHead = upper(-.76, .46, .072);
+    actuator(southFoot, southHead, .32, xAxis);
+    actuator(westFoot, westHead, .53, beam);
+    return {
+      base: new Float32Array(base),
+      swivel: new Float32Array(swivel),
+      panels: new Float32Array(panels),
+      linkages: new Float32Array(linkages),
+      endstopPoints: {
+        east: upper(1.37, .46, .109), west: upper(-1.37, .46, .109),
+        north: southHead, south: southFoot,
+      },
+    };
+  }
+
   function blade(left, right) {
     const middle = (left + right) / 2;
     const halfWidth = (right - left) / 2;
     const halfHeight = 0.91;
-    box(point(middle, 0, -0.016), [halfWidth, halfHeight, 0.029], panelAxes, materials.backsheet, materials.cellBed);
+    box(point(middle, 0, -0.016), [halfWidth - 0.008, halfHeight - 0.008, 0.029], panelAxes, materials.backsheet, materials.cellBed);
     for (const side of [-1, 1]) {
       box(point(middle + side * (halfWidth - 0.021), 0, 0.003), [0.021, halfHeight, 0.039], panelAxes, materials.frame);
       box(point(middle, side * (halfHeight - 0.021), 0.003), [halfWidth - 0.042, 0.021, 0.039], panelAxes, materials.frame);
@@ -101,7 +220,7 @@ export function createTrackerGeometry(pose, { linkagesOnly = false } = {}) {
         face(stops.map(([px, py]) => point(u + px, v + py, 0.018)), materials.glass, 0.89 + ((row * 17 + col * 11) % 21) / 100);
         for (const bus of [-0.043, 0, 0.043]) {
           const bx = u + bus;
-          face([point(bx - 0.0013, v-y+0.004, 0.019), point(bx + 0.0013, v-y+0.004, 0.019), point(bx + 0.0013, v+y-0.004, 0.019), point(bx - 0.0013, v+y-0.004, 0.019)], materials.busbar, 0.64);
+          face([point(bx - 0.0013, v-y+0.004, 0.019), point(bx + 0.0013, v-y+0.004, 0.019), point(bx + 0.0013, v+y-0.004, 0.019), point(bx - 0.0013, v+y-0.004, 0.019)], materials.busbar, 0.49);
         }
       }
     }
@@ -170,8 +289,8 @@ export function createTrackerGeometry(pose, { linkagesOnly = false } = {}) {
     panels: new Float32Array(panels),
     linkages: new Float32Array(linkages),
     endstopPoints: {
-      east: mastPoint(-0.49, 0.07, 1.87),
-      west: mastPoint(-0.11, 0.09, 1.74),
+      east: point(1.07, -0.43, -0.19),
+      west: point(-1.07, -0.43, -0.19),
       north: midpoint(jackLow, jackHigh, 0.84),
       south: sensor,
     },

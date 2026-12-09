@@ -15,9 +15,13 @@ from homeassistant.const import (
     UnitOfSpeed,
     UnitOfTemperature,
 )
-from homeassistant.core import CALLBACK_TYPE, Event, EventStateChangedData, HomeAssistant, State, callback
+from homeassistant.core import CALLBACK_TYPE, Event, EventStateChangedData, EventStateReportedData, HomeAssistant, State, callback
 from homeassistant.helpers import entity_registry as er
-from homeassistant.helpers.event import async_track_entity_registry_updated_event, async_track_state_change_event
+from homeassistant.helpers.event import (
+    async_track_entity_registry_updated_event,
+    async_track_state_change_event,
+    async_track_state_report_event,
+)
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util.unit_conversion import ElectricPotentialConverter, SpeedConverter, TemperatureConverter
 
@@ -34,6 +38,7 @@ from .const import (
     MEASUREMENT_FIELDS,
     SUN_ENTITY,
 )
+from .energy import resolve_energy, resolve_energy_entities
 
 LOGGER = logging.getLogger(__name__)
 ANGLE_UNITS = ("", "°", "deg", "degree", "degrees", "rad", "radian", "radians")
@@ -41,6 +46,7 @@ CONVERTERS = {
     "temperature": (TemperatureConverter, UnitOfTemperature.CELSIUS),
     "voltage": (ElectricPotentialConverter, UnitOfElectricPotential.VOLT),
     "wind": (SpeedConverter, UnitOfSpeed.KILOMETERS_PER_HOUR),
+    "wind_peak": (SpeedConverter, UnitOfSpeed.KILOMETERS_PER_HOUR),
 }
 
 
@@ -78,8 +84,10 @@ class EntityTrackerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
         super().__init__(hass, LOGGER, name=DOMAIN, config_entry=entry)
         self._data = entry.data
+        self._options = entry.options
         self._registry = er.async_get(hass)
         self._entity_ids: dict[str, str] = {}
+        self._energy_ids: dict[str, list[str | None]] = {}
         self._subscriptions: list[CALLBACK_TYPE] = []
 
     @callback
@@ -91,11 +99,16 @@ class EntityTrackerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             for key, reference in self._data[CONF_ENTITIES].items()
             if (entity_id := er.async_resolve_entity_id(self._registry, reference)) is not None
         }
+        self._energy_ids = resolve_energy_entities(self._registry, self._options)
         ids = {*self._entity_ids.values(), SUN_ENTITY}
+        ids.update(entity_id for ids in self._energy_ids.values() for entity_id in ids if entity_id)
+        positions = [self._entity_ids[field] for field in (CONF_TRACKER_AZIMUTH, CONF_TRACKER_ELEVATION) if field in self._entity_ids]
         self._subscriptions = [
             async_track_state_change_event(self.hass, ids, self._async_state_changed),
             async_track_entity_registry_updated_event(self.hass, ids, self._async_registry_changed),
         ]
+        if positions:
+            self._subscriptions.append(async_track_state_report_event(self.hass, positions, self._async_state_changed))
         self._async_publish()
 
     @callback
@@ -111,7 +124,7 @@ class EntityTrackerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self.async_start()
 
     @callback
-    def _async_state_changed(self, event: Event[EventStateChangedData]) -> None:
+    def _async_state_changed(self, event: Event[EventStateChangedData | EventStateReportedData]) -> None:
         self._async_publish()
 
     def _state(self, key: str) -> State | None:
@@ -133,12 +146,24 @@ class EntityTrackerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     def _snapshot(self) -> dict[str, Any]:
         sun_azimuth, sun_elevation = self._sun()
+        azimuth_state = self._state(CONF_TRACKER_AZIMUTH)
+        elevation_state = self._state(CONF_TRACKER_ELEVATION)
+        azimuth = read_angle(azimuth_state, azimuth=True)
+        elevation = read_angle(elevation_state, from_flat=self._data[CONF_ELEVATION_REFERENCE] == ELEVATION_FROM_FLAT)
+        valid = azimuth is not None and elevation is not None
+        previous = self.data or {}
+        if valid and azimuth_state and elevation_state:
+            received_at = int(max(azimuth_state.last_reported, elevation_state.last_reported).timestamp())
+        else:
+            received_at = previous.get("received_at")
+            azimuth = previous.get(CONF_TRACKER_AZIMUTH)
+            elevation = previous.get(CONF_TRACKER_ELEVATION)
+
         return {
-            CONF_TRACKER_AZIMUTH: read_angle(self._state(CONF_TRACKER_AZIMUTH), azimuth=True),
-            CONF_TRACKER_ELEVATION: read_angle(
-                self._state(CONF_TRACKER_ELEVATION),
-                from_flat=self._data[CONF_ELEVATION_REFERENCE] == ELEVATION_FROM_FLAT,
-            ),
+            CONF_TRACKER_AZIMUTH: azimuth,
+            CONF_TRACKER_ELEVATION: elevation,
+            "position_valid": valid,
+            "received_at": received_at,
             CONF_TRACKING_TYPE: self._data[CONF_TRACKING_TYPE],
             "sun_azimuth": sun_azimuth,
             "sun_elevation": sun_elevation,
@@ -152,6 +177,7 @@ class EntityTrackerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "moving": _read_switch(self._state("moving")),
             "safety": _read_switch(self._state("safety")),
             "alarm": _read_switch(self._state("alarm")),
+            "energy": resolve_energy(self.hass, self._options, self._energy_ids),
         }
 
     async def _async_update_data(self) -> dict[str, Any]:

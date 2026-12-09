@@ -1,10 +1,12 @@
 {
   "selector": {
+    "energy_source": {"options": {"auto": "Automatic", "jsy_2": "JSY · channel 2", "entities": "Home Assistant sensors", "none": "Hide"}},
     "discovered_address": {"options": {"manual": "Flore Solaris · enter an address", "other": "Other tracker"}},
     "elevation_reference": {"options": {"from_vertical": "0° vertical panel, 90° flat", "from_flat": "0° flat, 90° vertical panel"}},
     "tracking_type": {"options": {"separate": "Separate dual axes", "combined": "Combined dual axes", "horizontal": "Horizontal axis", "vertical": "Vertical axis"}}
   },
   "config": {
+    "initiate_flow": {"user": "Add a tracker"},
     "step": {
       "select_tracker": {
         "title": "Add a solar tracker",
@@ -27,7 +29,8 @@
             "name": "Optional sensors",
             "description": "The view can use Home Assistant's sun when its angles are left blank.",
             "data": {
-              "sun_azimuth": "Sun azimuth", "sun_elevation": "Sun elevation", "wind": "Wind", "temperature": "Temperature",
+              "sun_azimuth": "Sun azimuth", "sun_elevation": "Sun elevation", "wind": "Wind",
+              "wind_peak": "Daily maximum gust", "temperature": "Temperature",
               "humidity": "Humidity", "voltage": "Voltage", "endstop_east": "East end stop", "endstop_west": "West end stop",
               "endstop_north": "North end stop", "endstop_south": "South end stop", "moving": "Moving", "automatic": "Automatic mode",
               "safety": "Safety active", "alarm": "Alarm active"
@@ -69,5 +72,19 @@
       "reauth_successful": "The tracker has been reconnected.",
       "reconfigure_successful": "The tracker connection has been updated."
     }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Power and energy",
+        "description": "Automatic mode uses channel 1 on Flore Solaris with a JSY meter. The selected sensors are used when no JSY reading is available. To add readings, select distinct circuits and energy meters covering the same period.",
+        "data": {
+          "energy_source": "Reading source",
+          "power_entities": "Power sensors",
+          "energy_entities": "Energy meters"
+        }
+      }
+    },
+    "error": {"unknown_input": "This entity could not be found in Home Assistant."}
   }
 }

@@ -15,6 +15,7 @@ from .api import TrackerAuthError, TrackerError, normalize_address, normalize_sn
 from .const import (
     CONF_ADDRESS,
     CONF_ELEVATION_REFERENCE,
+    CONF_ENERGY_SOURCE,
     CONF_ENTITIES,
     CONF_TRACKER_AZIMUTH,
     CONF_TRACKER_ELEVATION,
@@ -27,12 +28,14 @@ from .const import (
 )
 from .coordinator import TrackerConfigEntry, create_client
 from .discovery import async_discover_trackers
+from .energy import ENERGY_FIELDS, resolve_energy_entities
 from .entity_tracker import read_angle
 
 DEFAULT_TRACKER_NAME = "Traqueur solaire"
 POSITION_FIELDS = (CONF_TRACKER_AZIMUTH, CONF_TRACKER_ELEVATION)
 NUMERIC_ENTITIES = EntitySelector({"filter": {"domain": ["sensor", "number", "input_number"]}})
 BINARY_ENTITIES = EntitySelector({"filter": {"domain": "binary_sensor"}})
+METER_ENTITIES = EntitySelector({"filter": {"domain": "sensor"}, "multiple": True})
 EXTRA_FIELDS = {
     **{field: NUMERIC_ENTITIES for field in ("sun_azimuth", "sun_elevation", *MEASUREMENT_FIELDS)},
     **{f"endstop_{direction}": BINARY_ENTITIES for direction in ENDSTOP_DIRECTIONS},
@@ -60,6 +63,10 @@ class FloreSolarisConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
     VERSION = 1
     _pending_address: str
+
+    @staticmethod
+    def async_get_options_flow(config_entry):
+        return FloreSolarisOptionsFlow()
 
     async def async_step_user(self, user_input=None):
         if user_input is None:
@@ -249,4 +256,53 @@ class FloreSolarisConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             data_schema=vol.Schema(schema),
             errors=errors,
             description_placeholders={"address": urlsplit(address).netloc} if address else None,
+        )
+
+
+class FloreSolarisOptionsFlow(config_entries.OptionsFlowWithReload):
+    """Choose the readings shown in the power and energy instrument."""
+
+    async def async_step_init(self, user_input=None):
+        registry = er.async_get(self.hass)
+        options = self.config_entry.options
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            selected = {CONF_ENERGY_SOURCE: user_input[CONF_ENERGY_SOURCE]}
+            for field in ENERGY_FIELDS:
+                references = []
+                for reference in user_input.get(field, ()):
+                    entity_id = er.async_resolve_entity_id(registry, reference)
+                    registered = registry.async_get(entity_id) if entity_id else None
+                    if registered:
+                        references.append(registered.id)
+                    elif entity_id and self.hass.states.get(entity_id):
+                        references.append(entity_id)
+                    else:
+                        errors[field] = "unknown_input"
+                selected[field] = list(dict.fromkeys(references))
+            if not errors:
+                return self.async_create_entry(title="", data=selected)
+            suggested = user_input
+        else:
+            suggested = {
+                CONF_ENERGY_SOURCE: options.get(CONF_ENERGY_SOURCE, "auto"),
+                **{
+                    field: [entity_id for entity_id in entities if entity_id is not None]
+                    for field, entities in resolve_energy_entities(registry, options).items()
+                },
+            }
+
+        mode = ["auto", "jsy_2", "entities", "none"]
+        if CONF_ENTITIES in self.config_entry.data:
+            mode = ["auto", "entities", "none"]
+        schema = vol.Schema({
+            vol.Required(CONF_ENERGY_SOURCE, default="auto"): SelectSelector({
+                "options": mode, "translation_key": "energy_source",
+            }),
+            **{vol.Optional(field): METER_ENTITIES for field in ENERGY_FIELDS},
+        })
+        return self.async_show_form(
+            step_id="init",
+            data_schema=self.add_suggested_values_to_schema(schema, suggested),
+            errors=errors,
         )

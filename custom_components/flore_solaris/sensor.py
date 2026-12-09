@@ -8,7 +8,7 @@ from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import CONF_ADDRESS, CONF_ENTITIES, CONF_TRACKER_AZIMUTH, CONF_TRACKER_ELEVATION, DOMAIN
+from .const import CONF_ADDRESS, CONF_ENTITIES, DOMAIN
 from .coordinator import TrackerConfigEntry, TrackerCoordinator
 from .entity_tracker import EntityTrackerCoordinator
 
@@ -28,7 +28,8 @@ class FloreSolarisSensor(CoordinatorEntity[TrackerCoordinator | EntityTrackerCoo
     _attr_icon = "mdi:solar-panel"
     _unrecorded_attributes = frozenset({
         "tracker_azimuth", "tracker_elevation", "sun_azimuth", "sun_elevation",
-        "endstops", "wind", "temperature", "humidity", "voltage", "message",
+        "endstops", "wind", "wind_peak", "temperature", "humidity", "voltage", "message",
+        "energy", "received_at",
     })
 
     def __init__(self, entry: TrackerConfigEntry) -> None:
@@ -45,9 +46,15 @@ class FloreSolarisSensor(CoordinatorEntity[TrackerCoordinator | EntityTrackerCoo
         )
 
     @property
+    def available(self) -> bool:
+        # HA drops the state attributes of unavailable entities. Retain the last
+        # position and receipt time so the dashboard can show how old they are.
+        return self.coordinator.data is not None
+
+    @property
     def native_value(self) -> str | None:
         status = self.coordinator.data
-        if status[CONF_TRACKER_AZIMUTH] is None or status[CONF_TRACKER_ELEVATION] is None:
+        if not self.coordinator.last_update_success or not status["position_valid"]:
             return None
         if status["alarm"]:
             return "Alerte"

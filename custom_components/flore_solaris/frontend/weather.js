@@ -16,7 +16,15 @@ const CONDITIONS = {
   "windy-variant": { label: "Venteux et nuageux", clouds: 0.74 },
 };
 
-const SPEED_TO_KMH = { "km/h": 1, "m/s": 3.6, mph: 1.609344, "mi/h": 1.609344, kn: 1.852, "ft/s": 1.09728 };
+const SPEED_TO_KMH = { "km/h": 1, "m/s": 3.6, mph: 1.609344, "mi/h": 1.609344, kn: 1.852, kt: 1.852, "ft/s": 1.09728 };
+const BEARINGS = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"];
+
+function windBearing(value) {
+  if (Number.isFinite(value)) return ((value % 360) + 360) % 360;
+  if (typeof value !== "string") return null;
+  const index = BEARINGS.indexOf(value.trim().toUpperCase().replaceAll("O", "W"));
+  return index < 0 ? null : index * 22.5;
+}
 
 export const entityName = entity => entity.attributes.friendly_name || entity.entity_id;
 
@@ -40,22 +48,10 @@ export function normalizeWeather(entity) {
     ? CONDITIONS[entity.state] : { label: entity.state, clouds: 0.25 };
   const cloudCoverage = Number.isFinite(attributes.cloud_coverage)
     ? Math.max(0, Math.min(100, attributes.cloud_coverage)) : null;
-  const temperature = Number.isFinite(attributes.temperature) ? {
-    value: attributes.temperature, unit: attributes.temperature_unit || "",
-  } : null;
-  if (temperature?.unit === "°F") {
-    temperature.value = (temperature.value - 32) * 5 / 9;
-    temperature.unit = "°C";
-  }
-  const wind = Number.isFinite(attributes.wind_speed) ? {
-    value: attributes.wind_speed, unit: attributes.wind_speed_unit || "",
-  } : null;
-  const speedFactor = Object.hasOwn(SPEED_TO_KMH, wind?.unit) ? SPEED_TO_KMH[wind.unit] : null;
-  if (speedFactor) {
-    wind.value *= speedFactor;
-    wind.unit = "km/h";
-  }
-  const humidity = Number.isFinite(attributes.humidity) ? { value: attributes.humidity, unit: "%" } : null;
+  const speedFactor = Object.hasOwn(SPEED_TO_KMH, attributes.wind_speed_unit)
+    ? SPEED_TO_KMH[attributes.wind_speed_unit] : null;
+  const windKmh = speedFactor && Number.isFinite(attributes.wind_speed) && attributes.wind_speed >= 0
+    ? attributes.wind_speed * speedFactor : null;
   return {
     label: condition.label,
     cloudCoverage,
@@ -63,8 +59,7 @@ export function normalizeWeather(entity) {
     fog: condition.fog ?? 0,
     rain: condition.rain ?? 0,
     snow: condition.snow ?? 0,
-    windBearing: Number.isFinite(attributes.wind_bearing) ? attributes.wind_bearing : null,
-    windKmh: wind?.unit === "km/h" ? wind.value : 0,
-    measurements: { wind, temperature, humidity },
+    windBearing: windBearing(attributes.wind_bearing),
+    windKmh,
   };
 }

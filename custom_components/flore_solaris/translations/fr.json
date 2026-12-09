@@ -1,10 +1,12 @@
 {
   "selector": {
+    "energy_source": {"options": {"auto": "Automatique", "jsy_2": "JSY · canal 2", "entities": "Capteurs Home Assistant", "none": "Masquer"}},
     "discovered_address": {"options": {"manual": "Flore Solaris · saisir une adresse", "other": "Autre traqueur"}},
     "elevation_reference": {"options": {"from_vertical": "0° panneau vertical, 90° à plat", "from_flat": "0° à plat, 90° panneau vertical"}},
     "tracking_type": {"options": {"separate": "Deux axes séparés", "combined": "Deux axes combinés", "horizontal": "Axe horizontal", "vertical": "Axe vertical"}}
   },
   "config": {
+    "initiate_flow": {"user": "Ajouter un traqueur"},
     "step": {
       "select_tracker": {
         "title": "Ajouter un traqueur solaire",
@@ -27,7 +29,8 @@
             "name": "Capteurs facultatifs",
             "description": "La scène peut lire le Soleil de Home Assistant quand ses angles ne sont pas renseignés.",
             "data": {
-              "sun_azimuth": "Azimut du soleil", "sun_elevation": "Élévation du soleil", "wind": "Vent", "temperature": "Température",
+              "sun_azimuth": "Azimut du soleil", "sun_elevation": "Élévation du soleil", "wind": "Vent",
+              "wind_peak": "Rafale maximale du jour", "temperature": "Température",
               "humidity": "Humidité", "voltage": "Tension", "endstop_east": "Butée Est", "endstop_west": "Butée Ouest",
               "endstop_north": "Butée Nord", "endstop_south": "Butée Sud", "moving": "En mouvement", "automatic": "Mode automatique",
               "safety": "Sécurité active", "alarm": "Alerte active"
@@ -69,5 +72,19 @@
       "reauth_successful": "Connexion rétablie.",
       "reconfigure_successful": "Connexion mise à jour."
     }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Puissance et énergie",
+        "description": "En mode automatique, un Flore Solaris équipé d’un JSY utilise son canal 1. Les capteurs sélectionnés sont utilisés lorsque la mesure JSY est absente. Pour additionner plusieurs valeurs, sélectionne des circuits distincts et des compteurs d’énergie de même période.",
+        "data": {
+          "energy_source": "Source des mesures",
+          "power_entities": "Capteurs de puissance",
+          "energy_entities": "Compteurs d’énergie"
+        }
+      }
+    },
+    "error": {"unknown_input": "Cette entité est introuvable dans Home Assistant."}
   }
 }
