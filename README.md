@@ -46,6 +46,10 @@ Pour un Shelly, un micro-onduleur ou un traqueur tiers, sélectionne les capteur
 
 Sous **Détails du traqueur → Afficher les cartouches**, coche les blocs à afficher dans la scène.
 
+Le dernier traqueur choisi dans la page Flore Solaris est mémorisé par le navigateur. En mouvement, chaque vérin actif porte un témoin turquoise. Quand le traqueur signale une production faible, le repère orange apparaît au-dessus de la jauge et le message complet reste dans les infos sous la scène.
+
+En suivi d’azimut à plat, la carte affiche la mesure et le seuil du mode nuage dans l’unité utilisée par le traqueur. Sur une carte étroite, le libellé **Seuil** garde les deux mesures sur une ligne.
+
 Le bandeau reprend le message et la couleur de l’ESP. **Détails du traqueur** affiche les angles, les horaires solaires, les mesures disponibles, le niveau Wi-Fi et l’adresse locale. Un défaut Hall repère les butées de l’axe concerné. Si une alerte concerne le coffret, son voyant s’allume et la caméra se tourne vers lui. Le symbole Wi-Fi se barre si la liaison au traqueur est interrompue.
 
 La scène affiche les mécaniques à axes séparés et à axes combinés de type Eco-Worthy. En cas de perte des données, la carte indique le temps écoulé depuis la dernière position reçue. Le rendu utilise WebGL.

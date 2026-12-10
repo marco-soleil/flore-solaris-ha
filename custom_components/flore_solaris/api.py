@@ -97,6 +97,8 @@ def normalize_snapshot(
     solar_valid = not _number(live.get("CalculsCoordSoleil_OK"))
     brightness = _number(live.get("Luminosite"))
     wifi = _number(live.get("ForceWifi"))
+    motor_state = _number(live.get("EtatMoteur"))
+    motor_bits = int(motor_state) if motor_state in (1, 2, 3) else 0
     return {
         "tracker_azimuth": track_az,
         "tracker_elevation": track_el,
@@ -120,7 +122,9 @@ def normalize_snapshot(
         "automatic": _flag(live.get("ModeAuto", motors.get("ModeAuto"))),
         "safety": bool(_number(live.get("Secu"))),
         "alarm": bool(_number(live.get("Alerte"))),
-        "moving": bool(_number(live.get("EtatMoteur"))),
+        "moving": bool(motor_state),
+        "horizontal_active": bool(motor_bits & 2),
+        "vertical_active": bool(motor_bits & 1),
         "message": message if isinstance(message, str) else "",
         "message_color": _number(live.get("ColorText")),
         "info_level": _number(live.get("Info")),
@@ -191,6 +195,9 @@ class TrackerClient:
 
     async def read_information(self) -> str:
         return await self._read("AJax_MsgAlerte?Info=1", ClientResponse.text)
+
+    async def read_diagnostic(self) -> dict[str, Any]:
+        return await self.get_json("data_diagnostic.json")
 
     async def read_wind_peak(self) -> float | None:
         data = await self.get_json("data_stats_static.json")

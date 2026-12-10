@@ -12,6 +12,7 @@ SOLAR_FIELDS = ("sunrise", "noon", "sunset")
 DIRECTIONS = {"est": "east", "ouest": "west", "nord": "north", "sud": "south"}
 AXES = {"horizontal": ["east", "west"], "vertical": ["north", "south"]}
 NAMES = {"east": "Est", "west": "Ouest", "north": "Nord", "south": "Sud"}
+LOW_PRODUCTION = re.compile(r"^production\s*:\s*\d+(?:[.,]\d+)?\s*%\s+sous la normale\b")
 
 
 def actuator_position(raw: Any) -> dict[str, Any] | None:
@@ -42,6 +43,28 @@ def solar_details(data: dict[str, Any]) -> dict[str, Any]:
     return result
 
 
+def optimized_cloud_active(message: str) -> bool:
+    """Use the status explicitly sent by the tracker for optimized cloud mode."""
+    return _plain(message).strip() == "a plat, suivi de l'azimut"
+
+
+def cloud_readings(diagnostic: dict[str, Any], live: dict[str, Any]) -> dict[str, Any] | None:
+    """Use the source and units of the tracker's own cloud comparison."""
+    source = _number(diagnostic.get("cs"))
+    threshold = _number(diagnostic.get("cn"))
+    if threshold is None or threshold <= 0:
+        return None
+    if source == 1 and (power := _number(live.get("PW1"))) is not None:
+        return {"measured": max(0, power), "threshold": threshold, "unit": "W"}
+    if source == 2 and (_number(diagnostic.get("lt")) or 0) > 0:
+        lux = _number(diagnostic.get("lx"))
+        # The firmware keeps the lux threshold divided by four internally.
+        lux_threshold = _number(threshold * 4)
+        if lux is not None and lux >= 0 and lux_threshold is not None:
+            return {"measured": lux, "threshold": lux_threshold, "unit": "lux"}
+    return None
+
+
 def parse_information(payload: str) -> list[dict[str, Any]]:
     """Decode the ESP's pipe-separated information panel as plain text."""
     rows = []
@@ -56,7 +79,10 @@ def parse_information(payload: str) -> list[dict[str, Any]]:
             timestamp = datetime.min
         text = unescape((body if separator else fields[2]).replace("^", " ")).strip()
         if text:
-            rows.append((timestamp, {"level": int(fields[0]), "text": text}))
+            row = {"level": int(fields[0]), "text": text}
+            if LOW_PRODUCTION.match(_plain(text)):
+                row["kind"] = "low_production"
+            rows.append((timestamp, row))
     rows.sort(key=lambda row: row[0], reverse=True)
     return [row for _, row in rows]
 

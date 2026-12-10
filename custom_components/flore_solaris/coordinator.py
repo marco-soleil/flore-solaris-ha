@@ -19,12 +19,16 @@ from .api import TrackerAuthError, TrackerClient, TrackerError, _number, normali
 from .const import CONFIG_REFRESH_SECONDS, DOMAIN, POLL_SECONDS
 from .energy import EnergyReader, resolve_energy_entities
 from .entity_tracker import EntityTrackerCoordinator
-from .telemetry import actuator_position, cabinet_severity, diagnostic_targets, parse_information, solar_details
+from .telemetry import (
+    actuator_position, cabinet_severity, cloud_readings, diagnostic_targets,
+    optimized_cloud_active, parse_information, solar_details,
+)
 
 type TrackerConfigEntry = ConfigEntry[TrackerCoordinator | EntityTrackerCoordinator]
 LOGGER = logging.getLogger(__name__)
 SOLAR_REFRESH_SECONDS = 1800
 INFO_REFRESH_SECONDS = 15
+CLOUD_DIAGNOSTIC_REFRESH_SECONDS = 30
 BATTERY_LOW_SECONDS = 5
 
 
@@ -61,6 +65,8 @@ class TrackerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._information: list[dict[str, Any]] = []
         self._info_level = 0
         self._next_info_refresh = 0.0
+        self._cloud_diagnostic: dict[str, Any] = {}
+        self._next_cloud_diagnostic_refresh = 0.0
         self._battery_low_since: float | None = None
 
     async def _read_solar(self, live: dict[str, Any], now: float) -> None:
@@ -86,6 +92,19 @@ class TrackerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     self._information = []
             self._next_info_refresh = now + INFO_REFRESH_SECONDS
         self._info_level = level
+
+    async def _read_cloud_diagnostic(self, message: str, now: float) -> None:
+        if not optimized_cloud_active(message):
+            self._cloud_diagnostic = {}
+            self._next_cloud_diagnostic_refresh = 0.0
+        elif now >= self._next_cloud_diagnostic_refresh:
+            try:
+                self._cloud_diagnostic = await self.client.read_diagnostic()
+            except TrackerError:
+                self._cloud_diagnostic = {}
+                self._next_cloud_diagnostic_refresh = now + CONFIG_REFRESH_SECONDS
+            else:
+                self._next_cloud_diagnostic_refresh = now + CLOUD_DIAGNOSTIC_REFRESH_SECONDS
 
     def _cabinet_alerts(self, snapshot: dict[str, Any], sensors: dict[str, Any], now: float) -> list[str]:
         alerts = []
@@ -126,6 +145,7 @@ class TrackerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             now = monotonic()
             await self._read_solar(live, now)
             await self._read_information(snapshot["info_level"] or 0, now)
+            await self._read_cloud_diagnostic(snapshot["message"], now)
             cabinet_alerts = self._cabinet_alerts(snapshot, self.configuration[1], now)
             if not snapshot["wind_source"]:
                 self._wind_peak = None
@@ -145,6 +165,7 @@ class TrackerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 "vertical_actuator": actuator_position(live.get("DecomptePositionVert")),
                 "information": self._information,
                 "diagnostics": diagnostic_targets(snapshot, self._information),
+                "cloud_light": cloud_readings(self._cloud_diagnostic, live),
                 "cabinet_alerts": cabinet_alerts,
                 "cabinet_severity": cabinet_severity(cabinet_alerts, self._information),
                 "wind_peak": self._wind_peak,

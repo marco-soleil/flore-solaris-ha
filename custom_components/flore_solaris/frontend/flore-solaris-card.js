@@ -1,4 +1,4 @@
-import { createSolarScene } from "./scene.js";
+import { createSolarScene } from "./scene.js?v=0.1.9";
 import { entityName, normalizeWeather, resolveWeather, weatherEntities } from "./weather.js";
 import { bearingLabel, createWindsock, WIND_UNITS } from "./windsock.js";
 import { CardMeasurements, measurementName, measurementStyles } from "./card-measurements.js";
@@ -11,7 +11,7 @@ const displayAngle = value => Number.isFinite(value) ? `${format.format(value)}�
 const isTracker = state => state?.attributes?.flore_solaris === true;
 const trackerStates = hass => Object.values(hass?.states ?? {}).filter(isTracker);
 const configuredEntity = hass => Object.values(hass?.states ?? {}).find(isTracker)?.entity_id;
-const CARD_VERSION = "0.1.8";
+const CARD_VERSION = "0.1.9";
 const ANGLE_UNITS = new Set(["", "°", "deg", "degree", "degrees", "rad", "radian", "radians"]);
 const ATMOSPHERE_UNITS = { temperature: "°C", humidity: "%", pressure: "hPa" };
 const DETAIL_UNITS = { voltage: "V", brightness: "", enclosure_temperature: "°C" };
@@ -24,6 +24,7 @@ const TYPES = {
   horizontal: "Axe horizontal",
 };
 const WIND_PREFERENCE = "flore-solaris:wind-unit";
+const PANEL_TRACKER_PREFERENCE = "flore-solaris:panel-tracker";
 const measurement = (value, unit) => Number.isFinite(value)
   ? [format.format(value), unit].filter(Boolean).join(" ") : "—";
 const selectOptions = new WeakMap();
@@ -169,6 +170,9 @@ template.innerHTML = `
   .power-reading[hidden] + .energy-reading { margin: 0; padding: 0; border-top: 0; }
   .energy-reading .energy-value { font-size: clamp(10px, 2.8cqi, 15px); line-height: 1.2; color: #eff7f0; }
   .stage[data-energy]:not([data-hide-production]) .custom-landscape { inset-block-end: clamp(62px, 8.32cqi + 26px, 85px); }
+  .stage[data-energy]:not([data-hide-production]):has(.production-alert:not([hidden])) .custom-landscape {
+    inset-block-end: clamp(94px, 8.32cqi + 58px, 117px);
+  }
   .stage[data-hide-compass] .compass, .stage[data-hide-weather] .wind-screen,
   .stage[data-hide-production] .energy-screen, .stage[data-hide-solar-times] .solar-times { display: none; }
   @container (max-width: 550px) {
@@ -207,6 +211,15 @@ template.innerHTML = `
     transform: translate(-50%, -100%);
   }
   .diagnostic-caption[data-below] { transform: translateX(-50%); }
+  .production-alert {
+    position: absolute; z-index: 1; left: -1px; bottom: calc(100% + 6px); display: flex; align-items: center;
+    gap: 5px; width: max-content; pointer-events: none;
+  }
+  .production-alert::after {
+    content: ""; position: absolute; left: 12px; top: 100%; width: 1px; height: 6px;
+    background: var(--diagnostic-color);
+  }
+  .production-alert .diagnostic-symbol, .production-alert .diagnostic-caption { position: static; transform: none; }
   .scene-reception {
     position: absolute; width: 5px; height: 5px; transform: translate(-50%, -50%);
     border-radius: 50%; pointer-events: none; background: #98f4ae; color: #a4ffc1;
@@ -292,6 +305,12 @@ template.innerHTML = `
   .wifi-status [data-active], .wifi-status .wifi-slash { opacity: 1; }
   .wifi-status:not([data-offline]) .wifi-slash { display: none; }
   .info { display: grid; gap: 3px; font-size: 12px; color: var(--quiet); }
+  .light-readings { display: flex; flex-wrap: wrap; gap: 2px 14px; margin: 0; }
+  .light-readings div { display: inline-flex; gap: 4px; white-space: nowrap; }
+  .light-readings dd { margin: 0; color: var(--primary-text-color); font-weight: 650; font-variant-numeric: tabular-nums; }
+  @container (max-width: 550px) {
+    .light-readings .threshold-context { display: none; }
+  }
   .info p, .local-weather { margin: 0; padding: 0; border: 0; }
   .tracker-information { display: grid; gap: 4px; max-height: 114px; overflow-y: auto; }
   .info .tracker-info {
@@ -442,6 +461,10 @@ template.innerHTML = `
       <div class="energy-reading" role="group" aria-label="Énergie depuis le lever du soleil">
         <strong class="energy-value"></strong>
       </div>
+      <span class="production-alert" data-severity="2" hidden>
+        <span class="diagnostic-symbol" aria-hidden="true">!</span>
+        <span class="diagnostic-caption">Production faible</span>
+      </span>
     </section>
     <div class="custom-landscape" aria-label="Vignettes dans le paysage" hidden></div>
     <div class="stage-tools">
@@ -465,6 +488,10 @@ template.innerHTML = `
   </div>
   <footer>
     <div class="info" hidden>
+      <dl class="light-readings" aria-label="Mesure et seuil du mode nuage" hidden>
+        <div><dt>Mesuré</dt><dd data-field="cloud-measured"></dd></div>
+        <div><dt>Seuil<span class="threshold-context"> du mode nuage</span></dt><dd data-field="cloud-threshold"></dd></div>
+      </dl>
       <section class="local-weather" aria-label="Météo locale" hidden>
         <div class="weather-heading">
           <p><strong class="weather-place">Météo locale :</strong> <span class="weather-summary"></span></p>
@@ -829,7 +856,19 @@ class FloreSolarisCard extends HTMLElement {
       }));
     }
     information.hidden = !rows.length;
-    root.querySelector(".info").hidden = information.hidden && root.querySelector(".local-weather").hidden;
+    const production = rows.find(row => row.kind === "low_production");
+    const productionMarker = root.querySelector(".production-alert");
+    productionMarker.hidden = !production;
+    if (production) productionMarker.dataset.severity = production.level;
+
+    const light = attributes?.cloud_light;
+    const lightReadings = root.querySelector(".light-readings");
+    lightReadings.hidden = !Number.isFinite(light?.measured) || !Number.isFinite(light?.threshold);
+    if (!lightReadings.hidden) {
+      this._field("cloud-measured", measurement(light.measured, light.unit));
+      this._field("cloud-threshold", measurement(light.threshold, light.unit));
+    }
+    root.querySelector(".info").hidden = lightReadings.hidden && information.hidden && root.querySelector(".local-weather").hidden;
 
     const solar = attributes?.solar_times;
     const validTime = value => typeof value === "string" && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value);
@@ -1017,7 +1056,7 @@ class FloreSolarisCard extends HTMLElement {
       const cabinetSeverity = attributes.cabinet_severity
         ?? (messageColor === 1 || Number(attributes.info_level) >= 3 ? "red" : "amber");
       const scenePose = { ...attributes, cabinet_alerts: cabinetAlerts, cabinetSeverity };
-      if (!available) Object.assign(scenePose, { endstops: {}, diagnostics: [] });
+      if (!available) Object.assign(scenePose, { endstops: {}, diagnostics: [], horizontal_active: false, vertical_active: false });
       this._scene?.setPose(scenePose, { reset, latitude, longitude, offline: !available });
       this._shownEntity = entity;
     }
@@ -1179,8 +1218,16 @@ class FloreSolarisPanel extends HTMLElement {
     this._card = this.shadowRoot.querySelector("flore-solaris-card");
     this._select = this.shadowRoot.querySelector("select");
     this._entity = "";
+    this._preferredEntity = "";
+    try { this._preferredEntity = localStorage.getItem(PANEL_TRACKER_PREFERENCE) || ""; }
+    catch { /* The tracker can still be selected without browser storage. */ }
     this._card.setConfig({ weather_picker: true });
-    this._select.addEventListener("change", () => this._setTracker(this._select.value));
+    this._select.addEventListener("change", () => {
+      this._preferredEntity = this._select.value;
+      this._setTracker(this._preferredEntity);
+      try { localStorage.setItem(PANEL_TRACKER_PREFERENCE, this._preferredEntity); }
+      catch { /* The selection is already applied to the page. */ }
+    });
   }
 
   set hass(hass) {
@@ -1195,9 +1242,11 @@ class FloreSolarisPanel extends HTMLElement {
       this._signature = signature;
       this._select.replaceChildren(...options.map(([value, name]) => new Option(name, value)));
       this._select.hidden = options.length <= 1;
-      if (!trackers.some(tracker => tracker.entity_id === this._entity)) {
-        this._setTracker(trackers[0]?.entity_id ?? "");
-      }
+      const selected = trackers.find(tracker => tracker.entity_id === this._preferredEntity)
+        ?? trackers.find(tracker => tracker.entity_id === this._entity)
+        ?? trackers[0];
+      const entity = selected?.entity_id ?? "";
+      if (entity !== this._entity) this._setTracker(entity);
       this._select.value = this._entity;
     }
     this._card.hass = hass;

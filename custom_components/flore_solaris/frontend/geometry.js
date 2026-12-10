@@ -90,6 +90,7 @@ export function createTrackerGeometry(pose, {
     brass: [0.64, 0.49, 0.25], connector: [0.16, 0.23, 0.25]
   };
   const base = [], swivel = [], panels = [], linkages = [];
+  const horizontalMotor = [], verticalMotor = [];
   let vertices = base;
 
   function triangle(a, b, c, material, brightness = 1, target = vertices) {
@@ -130,6 +131,13 @@ export function createTrackerGeometry(pose, {
       const j = (i + 1) % sides;
       face([base[i], base[j], cap[j], cap[i]], material);
     }
+  }
+
+  function motorLight(a, b, radius, target) {
+    const previous = vertices;
+    vertices = target;
+    tube(a, b, radius, [.31, .98, .93], 14);
+    vertices = previous;
   }
 
   function drawCabinet(height, outward, sensor) {
@@ -228,10 +236,14 @@ export function createTrackerGeometry(pose, {
 
     vertices = linkages;
 
-    function actuator(foot, head, bodyLength, motorSide) {
+    function actuator(foot, head, bodyLength, motorSide, indicator) {
       const along = unit(minus(head, foot));
-      const collar = plus(foot, times(along, Math.min(bodyLength, Math.hypot(...minus(head, foot)) * .8)));
+      const barrelLength = Math.min(bodyLength, Math.hypot(...minus(head, foot)) * .8);
+      const collar = plus(foot, times(along, barrelLength));
       tube(foot, collar, .035, materials.chrome, 14);
+      const lightEnd = barrelLength * .81;
+      const lightStart = Math.max(lightEnd - .037, barrelLength * .35);
+      motorLight(plus(foot, times(along, lightStart)), plus(foot, times(along, lightEnd)), .038, indicator);
       tube(midpoint(foot, collar, .93), collar, .040, materials.rubber, 14);
       tube(collar, head, .015, materials.chrome, 12);
       const motorBase = plus(plus(foot, times(motorSide, .054)), times(along, .025));
@@ -243,14 +255,16 @@ export function createTrackerGeometry(pose, {
 
     const southFoot = [0, -.125, 1.17], southHead = lower(0, -.55, -.075);
     const westFoot = lower(-.029, .62, -.65), westHead = upper(-.76, .46, .072);
-    actuator(southFoot, southHead, .32, xAxis);
-    actuator(westFoot, westHead, .53, beam);
+    actuator(southFoot, southHead, .32, xAxis, verticalMotor);
+    actuator(westFoot, westHead, .53, beam, horizontalMotor);
     const cabinet = drawCabinet(.98, times(yAxis, -1), southFoot);
     return {
       base: new Float32Array(base),
       swivel: new Float32Array(swivel),
       panels: new Float32Array(panels),
       linkages: new Float32Array(linkages),
+      horizontalMotor: new Float32Array(horizontalMotor),
+      verticalMotor: new Float32Array(verticalMotor),
       cabinet,
       endstopPoints: {
         east: upper(halfWidth - .15, .46, .045), west: upper(-halfWidth + .15, .46, .045),
@@ -299,6 +313,7 @@ export function createTrackerGeometry(pose, {
     tube(mastPoint(-0.02, 0, 1.87), mastPoint(-0.27, 0, 1.87), 0.060, materials.galvanized);
     box(mastPoint(-0.33, 0, 1.88), [0.095,0.125,0.112], swivelAxes, materials.support, materials.steel);
     tube(mastPoint(-0.43, 0, 1.87), mastPoint(-0.53, 0, 1.87), 0.076, materials.steel);
+    motorLight(mastPoint(-.493, 0, 1.87), mastPoint(-.521, 0, 1.87), .078, horizontalMotor);
     tube([0,0,0.67], [0,0,0.78], 0.106, materials.steel);
     for (const side of [-1, 1]) {
       box(mastPoint(side * 0.042, -0.105, 0.73), [0.013, 0.042, 0.041], swivelAxes, materials.steel);
@@ -329,6 +344,7 @@ export function createTrackerGeometry(pose, {
   tube(jackLow, midpoint(jackLow, barrelEnd, 0.23), 0.053, materials.support, 12);
   tube(barrelEnd, jackHigh, 0.019, materials.chrome, 12);
   tube(midpoint(jackLow, barrelEnd, 0.91), barrelEnd, 0.048, materials.steel, 12);
+  motorLight(midpoint(jackLow, barrelEnd, .28), midpoint(jackLow, barrelEnd, .32), .046, verticalMotor);
   for (const joint of [jackLow, jackHigh]) {
     tube(plus(joint, times(across, -0.061)), plus(joint, times(across, 0.061)), 0.022, materials.chrome, 10);
   }
@@ -340,6 +356,8 @@ export function createTrackerGeometry(pose, {
     swivel: new Float32Array(swivel),
     panels: new Float32Array(panels),
     linkages: new Float32Array(linkages),
+    horizontalMotor: new Float32Array(horizontalMotor),
+    verticalMotor: new Float32Array(verticalMotor),
     cabinet,
     endstopPoints: {
       east: point(halfWidth * .79, -.43, -.19),
