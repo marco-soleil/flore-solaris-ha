@@ -12,7 +12,7 @@ from homeassistant.const import CONF_NAME, CONF_PASSWORD, STATE_UNAVAILABLE, STA
 from homeassistant.data_entry_flow import section
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
-from homeassistant.helpers.selector import EntitySelector, SelectSelector, TextSelector
+from homeassistant.helpers.selector import EntitySelector, NumberSelector, SelectSelector, TextSelector
 
 from .api import TrackerAuthError, TrackerError, normalize_address, normalize_snapshot
 from .const import (
@@ -20,6 +20,7 @@ from .const import (
     CONF_ELEVATION_REFERENCE,
     CONF_ENERGY_SOURCE,
     CONF_ENTITIES,
+    CONF_PEAK_POWER,
     CONF_TRACKER_AZIMUTH,
     CONF_TRACKER_ELEVATION,
     CONF_TRACKING_TYPE,
@@ -342,6 +343,8 @@ class FloreSolarisOptionsFlow(config_entries.OptionsFlowWithReload):
         errors: dict[str, str] = {}
         if user_input is not None:
             selected = {CONF_ENERGY_SOURCE: user_input[CONF_ENERGY_SOURCE]}
+            if CONF_PEAK_POWER in user_input:
+                selected[CONF_PEAK_POWER] = user_input[CONF_PEAK_POWER]
             for field in ENERGY_FIELDS:
                 references = []
                 for reference in user_input.get(field, ()):
@@ -365,6 +368,8 @@ class FloreSolarisOptionsFlow(config_entries.OptionsFlowWithReload):
                     for field, entities in resolve_energy_entities(registry, options).items()
                 },
             }
+            if CONF_PEAK_POWER in options:
+                suggested[CONF_PEAK_POWER] = options[CONF_PEAK_POWER]
 
         mode = ["auto", "jsy_2", "entities", "none"]
         if CONF_ENTITIES in self.config_entry.data:
@@ -373,6 +378,7 @@ class FloreSolarisOptionsFlow(config_entries.OptionsFlowWithReload):
             vol.Required(CONF_ENERGY_SOURCE, default="auto"): SelectSelector({
                 "options": mode, "translation_key": "energy_source",
             }),
+            vol.Optional(CONF_PEAK_POWER): NumberSelector({"min": 1, "step": 1, "mode": "box", "unit_of_measurement": "Wc"}),
             **{vol.Optional(field): METER_ENTITIES for field in ENERGY_FIELDS},
         })
         return self.async_show_form(

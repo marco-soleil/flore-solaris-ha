@@ -1,5 +1,6 @@
 """Build a tracker snapshot from selected Home Assistant entities."""
 
+from datetime import datetime, timedelta
 import logging
 from math import degrees
 from typing import Any
@@ -24,6 +25,7 @@ from homeassistant.helpers.event import (
     async_track_entity_registry_updated_event,
     async_track_state_change_event,
     async_track_state_report_event,
+    async_track_time_interval,
 )
 from homeassistant.helpers.sun import get_astral_event_date
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
@@ -40,6 +42,8 @@ from .api import _angle, _number
 from .const import (
     CONF_ADDRESS,
     CONF_ELEVATION_REFERENCE,
+    CONF_ENERGY_ENTITIES,
+    CONF_ENERGY_SOURCE,
     CONF_ENTITIES,
     CONF_TRACKER_AZIMUTH,
     CONF_TRACKER_ELEVATION,
@@ -50,7 +54,7 @@ from .const import (
     MEASUREMENT_FIELDS,
     SUN_ENTITY,
 )
-from .energy import resolve_energy, resolve_energy_entities
+from .energy import EnergyReader, resolve_energy_entities
 
 LOGGER = logging.getLogger(__name__)
 ANGLE_UNITS = ("", "°", "deg", "degree", "degrees", "rad", "radian", "radians")
@@ -112,6 +116,7 @@ class EntityTrackerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._data = entry.data
         self._options = entry.options
         self._registry = er.async_get(hass)
+        self._energy = EnergyReader(hass, self._options, self._async_publish)
         self._entity_ids: dict[str, str] = {}
         self._energy_ids: dict[str, list[str | None]] = {}
         self._subscriptions: list[CALLBACK_TYPE] = []
@@ -137,6 +142,8 @@ class EntityTrackerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         ]
         if positions:
             self._subscriptions.append(async_track_state_report_event(self.hass, positions, self._async_state_changed))
+        if self._energy_ids[CONF_ENERGY_ENTITIES] and self._options.get(CONF_ENERGY_SOURCE) != "none":
+            self._subscriptions.append(async_track_time_interval(self.hass, self._async_energy_tick, timedelta(minutes=1)))
         self._async_publish()
 
     @callback
@@ -145,6 +152,11 @@ class EntityTrackerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         for remove in self._subscriptions:
             remove()
         self._subscriptions.clear()
+        self._energy.async_stop()
+
+    @callback
+    def _async_energy_tick(self, _now: datetime) -> None:
+        self._async_publish()
 
     @callback
     def _async_registry_changed(self, event: Event[er.EventEntityRegistryUpdatedData]) -> None:
@@ -232,7 +244,7 @@ class EntityTrackerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "moving": _read_switch(self._state("moving")),
             "safety": _read_switch(self._state("safety")),
             "alarm": _read_switch(self._state("alarm")),
-            "energy": resolve_energy(self.hass, self._options, self._energy_ids),
+            "energy": self._energy.read(self._energy_ids),
         }
 
     async def _async_update_data(self) -> dict[str, Any]:

@@ -89,11 +89,12 @@
     "step": {
       "init": {
         "title": "Puissance et énergie",
-        "description": "En mode automatique, un Flore Solaris équipé d’un JSY utilise son canal 1. Les capteurs sélectionnés sont utilisés lorsque la mesure JSY est absente. Pour additionner plusieurs valeurs, sélectionne des circuits distincts et des compteurs d’énergie de même période.",
+        "description": "Saisis la puissance crête totale des panneaux pour régler l’échelle de la jauge. En mode automatique, le JSY utilise son canal 1. Sans JSY, choisis tes capteurs de puissance et d’énergie cumulée. L’historique Home Assistant sert à calculer la production depuis le lever du soleil. Pour additionner des mesures, sélectionne des circuits distincts.",
         "data": {
           "energy_source": "Source des mesures",
+          "peak_power": "Puissance crête du traqueur",
           "power_entities": "Capteurs de puissance",
-          "energy_entities": "Compteurs d’énergie"
+          "energy_entities": "Compteurs d’énergie cumulée"
         }
       }
     },

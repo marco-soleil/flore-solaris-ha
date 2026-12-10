@@ -89,11 +89,12 @@
     "step": {
       "init": {
         "title": "Power and energy",
-        "description": "Automatic mode uses channel 1 on Flore Solaris with a JSY meter. The selected sensors are used when no JSY reading is available. To add readings, select distinct circuits and energy meters covering the same period.",
+        "description": "Enter the combined peak power of your panels to set the gauge scale. Automatic mode uses channel 1 on the JSY. Without a JSY, select your power sensors and cumulative energy meters. Home Assistant history is used to calculate generation since sunrise. Select separate circuits when adding several readings.",
         "data": {
           "energy_source": "Reading source",
+          "peak_power": "Tracker peak power",
           "power_entities": "Power sensors",
-          "energy_entities": "Energy meters"
+          "energy_entities": "Cumulative energy meters"
         }
       }
     },

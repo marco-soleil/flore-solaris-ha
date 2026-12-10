@@ -5,12 +5,13 @@ import { CardMeasurements, measurementName, measurementStyles } from "./card-mea
 import { FloreSolarisMeasurementEditor } from "./measurement-editor.js";
 
 const format = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 2 });
+const energyFormat = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 3 });
 const windFormat = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 0 });
 const displayAngle = value => Number.isFinite(value) ? `${format.format(value)}°` : "—";
 const isTracker = state => state?.attributes?.flore_solaris === true;
 const trackerStates = hass => Object.values(hass?.states ?? {}).filter(isTracker);
 const configuredEntity = hass => Object.values(hass?.states ?? {}).find(isTracker)?.entity_id;
-const CARD_VERSION = "0.1.7";
+const CARD_VERSION = "0.1.8";
 const ANGLE_UNITS = new Set(["", "°", "deg", "degree", "degrees", "rad", "radian", "radians"]);
 const ATMOSPHERE_UNITS = { temperature: "°C", humidity: "%", pressure: "hPa" };
 const DETAIL_UNITS = { voltage: "V", brightness: "", enclosure_temperature: "°C" };
@@ -120,10 +121,6 @@ template.innerHTML = `
   .wind-direction { display: flex; align-items: center; gap: 5px; font-size: 10px; white-space: nowrap; color: #d3ded9; }
   .wind-arrow { display: inline-block; font-size: 13px; line-height: 15px; color: #a9dec9; }
   .wind-peak { margin-top: 2px; color: #a0b3ad; font-size: 9px; font-variant-numeric: tabular-nums; }
-  .energy-screen div + div { margin-top: 4px; padding-top: 4px; border-top: 1px solid #a9c5cc36; }
-  .energy-screen span, .energy-screen p { display: block; color: #c9d4d0; font-size: 10px; }
-  .energy-screen strong { display: block; font-size: 14px; font-variant-numeric: tabular-nums; }
-  .energy-screen p { margin: 3px 0 0; color: #9fb3ab; font-size: 9px; }
   .stage[data-wind] .tracker-view { min-height: 320px; }
   .stage[data-energy] .tracker-view { min-height: 425px; }
   @container (max-width: 760px) {
@@ -135,7 +132,6 @@ template.innerHTML = `
     .compass-dial { width: 59px; }
     .compass-tracker { height: 15px; }
     .wind-screen, .energy-screen { padding: 4px; }
-    .energy-screen strong { font-size: 12px; }
     .stage[data-energy] .tracker-view { min-height: 390px; }
     .views { bottom: 7px; font-size: 12px; }
   }
@@ -156,6 +152,29 @@ template.innerHTML = `
   }
   .tracker-context slot[name="tracker"] { margin-left: auto; }
   .tracker-context:not(:has(> :not([hidden]))), .message-band:not(:has(> :not([hidden]))) { display: none; }
+  .stage > .energy-screen {
+    position: absolute; inset: auto auto 6px 7px; width: clamp(70px, 16cqi, 112px);
+    box-sizing: border-box; padding: 3px 4px; border-radius: 6px; text-align: center;
+    font-variant-numeric: tabular-nums;
+  }
+  .power-gauge { position: relative; }
+  .power-gauge[data-unscaled] .power-value { position: static; display: block; }
+  .power-gauge svg { width: 100%; height: auto; display: block; }
+  .power-gauge .power-value {
+    position: absolute; inset: auto 0 0; font-size: clamp(10px, 2.45cqi, 14px);
+    line-height: 1.15; font-weight: 650; color: #eff7f0; white-space: nowrap;
+  }
+  .power-gauge .power-value[data-long] { font-size: clamp(9px, 2.15cqi, 13px); }
+  .energy-screen .energy-reading { margin: 2px 0 0; padding: 2px 0 0; border-top: 1px solid #a9c5cc42; }
+  .power-reading[hidden] + .energy-reading { margin: 0; padding: 0; border-top: 0; }
+  .energy-reading .energy-value { font-size: clamp(10px, 2.8cqi, 15px); line-height: 1.2; color: #eff7f0; }
+  .stage[data-energy]:not([data-hide-production]) .custom-landscape { inset-block-end: clamp(62px, 8.32cqi + 26px, 85px); }
+  .stage[data-hide-compass] .compass, .stage[data-hide-weather] .wind-screen,
+  .stage[data-hide-production] .energy-screen, .stage[data-hide-solar-times] .solar-times { display: none; }
+  @container (max-width: 550px) {
+    .stage > .energy-screen { left: 5px; }
+  }
+
   .stage .tracker-view, .stage[data-wind] .tracker-view, .stage[data-energy] .tracker-view {
     aspect-ratio: 1.54; min-height: 253px; max-height: 480px;
   }
@@ -217,21 +236,25 @@ template.innerHTML = `
   .wind-unit { font-size: 12px; min-height: 21px; }
   .windsock { width: min(45px, 100%); margin: auto; }
   .wind-direction, .wind-peak { justify-content: center; text-align: center; font-size: 9px; white-space: normal; }
+  .wind-peak { white-space: nowrap; }
   .atmosphere { margin: 3px 0 0; padding-top: 3px; border-top: 1px solid #a9c5cc36; }
   .atmosphere div { display: flex; align-items: center; gap: 3px; }
   .atmosphere svg { flex: 0 0 11px; height: 12px; color: #a9dec9; }
   .atmosphere span { color: #e7f2ee; line-height: 1.4; font-size: 10px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .stage-tools {
+    position: absolute; bottom: 0; right: 7px; display: flex; align-items: flex-end;
+    gap: 3px; pointer-events: none;
+  }
   .solar-times {
-    position: absolute; bottom: 9px; left: 50%; transform: translateX(-50%);
-    display: flex; align-items: center; gap: 7px; width: max-content;
-    border-radius: 5px; background: #122126df; color: #f2f7f4; padding: 4px 7px;
+    display: flex; align-items: center; gap: 4px; width: max-content; margin-bottom: 6px;
+    border-radius: 5px; background: #122126df; color: #f2f7f4; padding: 4px 5px;
     font-size: 11px; font-variant-numeric: tabular-nums; pointer-events: none;
   }
-  .solar-times span + span { border-left: 1px solid #a9c5cc5c; padding-left: 7px; }
+  .solar-times span + span { border-left: 1px solid #a9c5cc5c; padding-left: 4px; }
   .solar-times b { color: #ffcd82; font-weight: 600; }
   .camera-toggle {
-    position: absolute; bottom: 1px; right: 1px; width: 44px; height: 44px;
-    display: grid; place-items: center; padding: 0; min-height: 44px; border: 0; background: none; cursor: pointer;
+    width: 44px; height: 44px; display: grid; place-items: center;
+    padding: 0; border: 0; background: none; cursor: pointer; pointer-events: auto;
   }
   .camera-icon {
     position: relative; display: grid; place-items: center; width: 28px; height: 25px; border-radius: 6px;
@@ -290,6 +313,10 @@ template.innerHTML = `
     border-bottom: 1.5px solid currentColor; transform: translateY(-2px) rotate(45deg);
   }
   .tracker-details[open] summary span { transform: translateY(2px) rotate(225deg); }
+  .overlay-settings { display: flex; flex-wrap: wrap; gap: 0 12px; margin: 8px 0 0; padding: 0; border: 0; }
+  .overlay-settings legend { padding: 0; font-size: 12px; font-weight: 650; }
+  .overlay-settings label { display: inline-flex; align-items: center; gap: 4px; min-height: 32px; font-size: 12px; }
+  .overlay-settings input { margin: 0; accent-color: #bce3d3; }
   .detail-values {
     display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px 12px;
     margin: 0 0 6px; font-size: 12px;
@@ -316,6 +343,8 @@ template.innerHTML = `
   @container (max-width: 550px) {
     .detail-values { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .instruments { width: 69px; right: 5px; top: 5px; gap: 4px; }
+    .stage-tools { right: 5px; }
+    .solar-times { font-size: 10px; }
     .compass-dial { width: 35px; }
     .windsock { width: 38px; }
     .views { right: min(80px, 25%); }
@@ -395,22 +424,37 @@ template.innerHTML = `
           </div>
         </div>
       </section>
-      <section class="energy-screen" aria-label="Puissance et énergie" hidden>
-        <div class="power-reading"><span>Puissance</span><strong class="power-value"></strong></div>
-        <div class="energy-reading"><span class="energy-label">Énergie</span><strong class="energy-value"></strong></div>
-        <p class="energy-source"></p>
-      </section>
     </aside>
+    <section class="energy-screen" aria-label="Production solaire du traqueur" hidden>
+      <div class="power-reading">
+        <div class="power-gauge" role="meter" aria-label="Puissance instantanée" aria-valuemin="0">
+          <svg viewBox="0 0 120 62" fill="none" aria-hidden="true">
+            <path d="M10 58 A50 50 0 0 1 110 58" stroke="#419b53" stroke-width="12" pathLength="100"/>
+            <path d="M10 58 A50 50 0 0 1 110 58" stroke="#ffb331" stroke-width="12" pathLength="100" stroke-dasharray="15 100"/>
+            <path d="M10 58 A50 50 0 0 1 110 58" stroke="#229fd5" stroke-width="12" pathLength="100" stroke-dasharray="5 100"/>
+            <g class="gauge-needle">
+              <path d="M60 4 Q61 4 63 17 Q63 21 60 21 Q57 21 57 17Z" fill="#ecf1ee" stroke="#172125" stroke-width="1.5"/>
+            </g>
+          </svg>
+          <strong class="power-value"></strong>
+        </div>
+      </div>
+      <div class="energy-reading" role="group" aria-label="Énergie depuis le lever du soleil">
+        <strong class="energy-value"></strong>
+      </div>
+    </section>
     <div class="custom-landscape" aria-label="Vignettes dans le paysage" hidden></div>
-    <div class="solar-times" role="group" aria-label="Horaires solaires" hidden>
-      <span data-optional="sunrise" hidden><b aria-hidden="true">☀↗</b> <time data-field="sunrise" aria-label="Lever du soleil"></time></span>
-      <span data-optional="noon" hidden><b aria-hidden="true">☀</b> <time data-field="noon" aria-label="Midi solaire"></time></span>
-      <span data-optional="sunset" hidden><b aria-hidden="true">☀↘</b> <time data-field="sunset" aria-label="Coucher du soleil"></time></span>
+    <div class="stage-tools">
+      <button class="camera-toggle" type="button" aria-label="Commandes de la caméra"
+        title="Commandes de la caméra" aria-expanded="false" aria-controls="camera-views">
+        <span class="camera-icon" aria-hidden="true"></span>
+      </button>
+      <div class="solar-times" role="group" aria-label="Horaires solaires" hidden>
+        <span data-optional="sunrise" hidden><b aria-hidden="true">☀↗</b> <time data-field="sunrise" aria-label="Lever du soleil"></time></span>
+        <span data-optional="noon" hidden><b aria-hidden="true">☀</b> <time data-field="noon" aria-label="Midi solaire"></time></span>
+        <span data-optional="sunset" hidden><b aria-hidden="true">☀↘</b> <time data-field="sunset" aria-label="Coucher du soleil"></time></span>
+      </div>
     </div>
-    <button class="camera-toggle" type="button" aria-label="Commandes de la caméra"
-      title="Commandes de la caméra" aria-expanded="false" aria-controls="camera-views">
-      <span class="camera-icon" aria-hidden="true"></span>
-    </button>
     <div id="camera-views" class="views" role="group" aria-label="Angle de vue du traqueur" hidden>
       <button type="button" data-view="front" aria-pressed="false">Face</button>
       <button type="button" data-view="home" aria-pressed="true" aria-label="Recentrer la vue" title="Recentrer la vue de dos">0</button>
@@ -474,6 +518,13 @@ template.innerHTML = `
         </div>
       </div>
       <p class="solar-amplitude" data-optional="solar_amplitude" hidden><strong data-field="solar_amplitude"></strong></p>
+      <fieldset class="overlay-settings">
+        <legend>Afficher les cartouches</legend>
+        <label><input type="checkbox" data-overlay="compass" checked> Boussole</label>
+        <label><input type="checkbox" data-overlay="weather" checked> Météo</label>
+        <label><input type="checkbox" data-overlay="production" checked> Production</label>
+        <label><input type="checkbox" data-overlay="solar-times" checked> Horaires solaires</label>
+      </fieldset>
       <div class="tracker-identification">
         <span><strong>Flore Solaris</strong> · Carte HA ${CARD_VERSION}</span>
         <span data-optional="mode" hidden>Mode <strong data-field="mode"></strong></span>
@@ -494,6 +545,16 @@ class FloreSolarisCard extends HTMLElement {
       slot.addEventListener("slotchange", () => { slot.hidden = slot.assignedElements().length === 0; });
     }
     this._stage = this.shadowRoot.querySelector(".stage");
+    this._overlayInputs = [...this.shadowRoot.querySelectorAll("[data-overlay]")];
+    for (const checkbox of this._overlayInputs) {
+      checkbox.addEventListener("change", () => {
+        const overlay = checkbox.dataset.overlay;
+        this._stage.toggleAttribute(`data-hide-${overlay}`, !checkbox.checked);
+        try {
+          localStorage.setItem(`flore-solaris:overlay:${this._overlayEntity}:${overlay}`, checkbox.checked ? "visible" : "hidden");
+        } catch { /* The active selection still works without browser storage. */ }
+      });
+    }
     this._canvas = this.shadowRoot.querySelector(".tracker-view");
     this._windsockCanvas = this.shadowRoot.querySelector(".windsock");
     this._windButtons = [...this.shadowRoot.querySelectorAll(".wind-unit")];
@@ -685,7 +746,7 @@ class FloreSolarisCard extends HTMLElement {
     }
     const peak = this.shadowRoot.querySelector(".wind-peak");
     peak.hidden = !Number.isFinite(wind.peak);
-    if (!peak.hidden) peak.textContent = `Max. jour ${formatSpeed(wind.peak)}`;
+    if (!peak.hidden) peak.textContent = `Max ${formatSpeed(wind.peak)}`;
   }
 
   _renderInstruments(attributes, weather) {
@@ -721,12 +782,28 @@ class FloreSolarisCard extends HTMLElement {
     root.querySelector(".energy-screen").hidden = !energy;
     this._stage.toggleAttribute("data-energy", Boolean(energy));
     if (energy) {
+      const meter = root.querySelector(".power-gauge");
       root.querySelector(".power-reading").hidden = !Number.isFinite(energy.power);
-      root.querySelector(".energy-reading").hidden = !Number.isFinite(energy.energy);
-      root.querySelector(".power-value").textContent = measurement(energy.power, "W");
-      root.querySelector(".energy-value").textContent = measurement(energy.energy, "kWh");
-      root.querySelector(".energy-label").textContent = energy.daily ? "Énergie du jour" : "Énergie";
-      root.querySelector(".energy-source").textContent = energy.channel ? `JSY · canal ${energy.channel}` : "Capteurs HA";
+      const power = measurement(energy.power, "W");
+      const powerValue = meter.querySelector(".power-value");
+      powerValue.textContent = power;
+      powerValue.toggleAttribute("data-long", power.length > 8);
+      const maximum = energy.peak_power;
+      const scaled = Number.isFinite(energy.power) && Number.isFinite(maximum) && maximum > 0;
+      meter.toggleAttribute("data-unscaled", !scaled);
+      meter.querySelector("svg").toggleAttribute("hidden", !scaled);
+      if (scaled) {
+        const value = Math.max(0, Math.min(energy.power, maximum));
+        meter.setAttribute("role", "meter");
+        meter.setAttribute("aria-valuemax", maximum);
+        meter.setAttribute("aria-valuenow", value);
+        meter.setAttribute("aria-valuetext", power);
+        meter.querySelector(".gauge-needle").setAttribute("transform", `rotate(${-90 + value / maximum * 180} 60 58)`);
+      } else {
+        for (const attribute of ["role", "aria-valuemax", "aria-valuenow", "aria-valuetext"]) meter.removeAttribute(attribute);
+      }
+      root.querySelector(".energy-value").textContent = energy.daily && Number.isFinite(energy.energy)
+        ? `${energyFormat.format(energy.energy)} kWh` : "—";
     }
   }
 
@@ -809,6 +886,16 @@ class FloreSolarisCard extends HTMLElement {
     if (!this._config || !this._hass) return;
     this._measurements.update(this._hass);
     const entity = this._config.entity || configuredEntity(this._hass);
+    if ((entity || "") !== this._overlayEntity) {
+      this._overlayEntity = entity || "";
+      for (const checkbox of this._overlayInputs) {
+        const overlay = checkbox.dataset.overlay;
+        checkbox.checked = true;
+        try { checkbox.checked = localStorage.getItem(`flore-solaris:overlay:${this._overlayEntity}:${overlay}`) !== "hidden"; }
+        catch { /* Cartouches start visible without browser storage. */ }
+        this._stage.toggleAttribute(`data-hide-${overlay}`, !checkbox.checked);
+      }
+    }
     const state = entity ? this._hass.states[entity] : undefined;
     const basis = state?.attributes;
     const positionConfig = basis?.position_from_card ? this._config.panel_position : undefined;

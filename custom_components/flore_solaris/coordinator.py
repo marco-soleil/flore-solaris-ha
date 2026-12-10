@@ -17,7 +17,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 
 from .api import TrackerAuthError, TrackerClient, TrackerError, _number, normalize_snapshot
 from .const import CONFIG_REFRESH_SECONDS, DOMAIN, POLL_SECONDS
-from .energy import resolve_energy, resolve_energy_entities
+from .energy import EnergyReader, resolve_energy_entities
 from .entity_tracker import EntityTrackerCoordinator
 from .telemetry import actuator_position, cabinet_severity, diagnostic_targets, parse_information, solar_details
 
@@ -51,6 +51,8 @@ class TrackerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.client = client
         self._options = entry.options
         self._registry = er.async_get(hass)
+        self._energy = EnergyReader(hass, self._options)
+        entry.async_on_unload(self._energy.async_stop)
         self._wind_peak = None
         self.configuration: tuple[dict[str, Any], dict[str, Any]] | None = None
         self.next_config_refresh = 0.0
@@ -146,7 +148,7 @@ class TrackerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 "cabinet_alerts": cabinet_alerts,
                 "cabinet_severity": cabinet_severity(cabinet_alerts, self._information),
                 "wind_peak": self._wind_peak,
-                "energy": resolve_energy(self.hass, self._options, entity_ids, live),
+                "energy": self._energy.read(entity_ids, live),
             }
         except TrackerAuthError as err:
             raise ConfigEntryAuthFailed(str(err)) from err

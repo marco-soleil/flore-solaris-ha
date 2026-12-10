@@ -40,7 +40,11 @@ Le ciel et l’éclairage du paysage suivent la hauteur du soleil. La position d
 
 Les conditions d’une entité météo de Home Assistant modifient le ciel et donnent la direction du vent. La manche à air reflète la vitesse du vent mesurée par le traqueur ou fournie par la météo HA. Clique sur la vitesse pour changer d’unité. Choisis la source météo du site dans la page Flore Solaris ou dans l’éditeur de la carte.
 
-Dans **Paramètres → Appareils et services → Flore Solaris**, ouvre les options du traqueur pour configurer **Puissance et énergie**. Un Flore Solaris avec JSY affiche par défaut le canal 1 et l’énergie du jour. Tu peux choisir le canal 2, sélectionner tes capteurs Home Assistant (Shelly, micro-onduleur ou autre compteur), ou masquer le bloc. Pour additionner plusieurs valeurs, sélectionne des circuits distincts et des compteurs d’énergie de même période.
+Dans **Paramètres → Appareils et services → Flore Solaris**, ouvre les options du traqueur, rubrique **Puissance et énergie**. Renseigne la puissance crête totale des panneaux en Wc pour régler la jauge. Le JSY fournit par défaut les W et les kWh du jour du canal 1. Tu peux aussi choisir le canal 2.
+
+Pour un Shelly, un micro-onduleur ou un traqueur tiers, sélectionne les capteurs de puissance et d’énergie cumulée. Le cumul depuis le lever du soleil est calculé d’après l’historique des compteurs et le lieu configuré dans Home Assistant. Si l’index au lever manque, la carte affiche un tiret pour les kWh. Sélectionne des circuits distincts pour additionner leurs mesures.
+
+Sous **Détails du traqueur → Afficher les cartouches**, coche les blocs à afficher dans la scène.
 
 Le bandeau reprend le message et la couleur de l’ESP. **Détails du traqueur** affiche les angles, les horaires solaires, les mesures disponibles, le niveau Wi-Fi et l’adresse locale. Un défaut Hall repère les butées de l’axe concerné. Si une alerte concerne le coffret, son voyant s’allume et la caméra se tourne vers lui. Le symbole Wi-Fi se barre si la liaison au traqueur est interrompue.
 
