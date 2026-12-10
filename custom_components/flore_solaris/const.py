@@ -15,6 +15,10 @@ ELEVATION_FROM_FLAT = "from_flat"
 ELEVATION_FROM_VERTICAL = "from_vertical"
 SUN_ENTITY = "sun.sun"
 ENDSTOP_DIRECTIONS = ("east", "west", "north", "south")
-MEASUREMENT_FIELDS = ("wind", "wind_peak", "temperature", "humidity", "voltage")
+MEASUREMENT_FIELDS = (
+    "wind", "wind_peak", "temperature", "humidity", "pressure", "voltage",
+    "enclosure_temperature", "brightness", "uptime", "wifi_signal",
+    "horizontal_actuator", "vertical_actuator",
+)
 POLL_SECONDS = 2
 CONFIG_REFRESH_SECONDS = 120

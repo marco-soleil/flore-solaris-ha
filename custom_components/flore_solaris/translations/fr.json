@@ -41,7 +41,9 @@
             "data": {
               "sun_azimuth": "Azimut du soleil", "sun_elevation": "Élévation du soleil", "wind": "Vent",
               "wind_peak": "Rafale maximale du jour", "temperature": "Température",
-              "humidity": "Humidité", "voltage": "Tension", "endstop_east": "Butée Est", "endstop_west": "Butée Ouest",
+              "humidity": "Humidité", "pressure": "Pression atmosphérique", "voltage": "Tension", "endstop_east": "Butée Est", "endstop_west": "Butée Ouest",
+              "enclosure_temperature": "Température du coffret", "brightness": "Luminosité", "uptime": "Durée de fonctionnement",
+              "wifi_signal": "Signal Wi-Fi (dBm)", "horizontal_actuator": "Position du vérin horizontal", "vertical_actuator": "Position du vérin vertical",
               "endstop_north": "Butée Nord", "endstop_south": "Butée Sud", "moving": "En mouvement", "automatic": "Mode automatique",
               "safety": "Sécurité active", "alarm": "Alerte active"
             }

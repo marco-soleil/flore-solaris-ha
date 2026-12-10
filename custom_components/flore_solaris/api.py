@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
 from hashlib import sha256
 import math
 from typing import Any
 from urllib.parse import urlsplit
 
-from aiohttp import ClientError, ClientSession, ClientTimeout
+from aiohttp import ClientError, ClientResponse, ClientSession, ClientTimeout
 
 
 class TrackerError(Exception):
@@ -87,13 +88,15 @@ def normalize_snapshot(
         active = limits[index] == "1" if len(limits) == 4 and limits[index] in ("0", "1") else None
         endstops[direction] = {
             "mode": stop_modes[axis],
-            "active": active if stop_modes[axis] != "chrono" else None,
+            "active": active,
         }
 
     wind = _number(live.get("VitesseVent"))
     wind_config = _number(sensors.get("ConfigurationVent"))
     message = live.get("MessageText")
     solar_valid = not _number(live.get("CalculsCoordSoleil_OK"))
+    brightness = _number(live.get("Luminosite"))
+    wifi = _number(live.get("ForceWifi"))
     return {
         "tracker_azimuth": track_az,
         "tracker_elevation": track_el,
@@ -107,12 +110,20 @@ def normalize_snapshot(
         "wind_source": "local" if wind_config == 1 else "master" if wind_config == 3 else None,
         "temperature": _number(live.get("TemperatureC")),
         "humidity": _number(live.get("Humidite")),
+        "pressure": _number(live.get("PressAtmosHPA")),
+        "enclosure_temperature": _number(live.get("TempModuleRTC")),
+        "brightness": round(brightness * 100 / 4095, 1) if brightness is not None else None,
+        "brightness_unit": "%",
+        "uptime": _number(live.get("ESP_On")),
+        "wifi_signal": wifi if wifi is not None and -127 <= wifi < 0 else None,
         "voltage": _number(live.get("U_Batt_Corrige")),
         "automatic": _flag(live.get("ModeAuto", motors.get("ModeAuto"))),
         "safety": bool(_number(live.get("Secu"))),
         "alarm": bool(_number(live.get("Alerte"))),
         "moving": bool(_number(live.get("EtatMoteur"))),
         "message": message if isinstance(message, str) else "",
+        "message_color": _number(live.get("ColorText")),
+        "info_level": _number(live.get("Info")),
     }
 
 
@@ -137,7 +148,7 @@ class TrackerClient:
             if response.status != 302 or "auth" not in response.cookies:
                 raise TrackerAuthError("Mot de passe web refusé")
 
-    async def get_json(self, path: str) -> dict[str, Any]:
+    async def _read[T](self, path: str, decode: Callable[[ClientResponse], Awaitable[T]]) -> T:
         """Read a route, renewing the HTTP session once if it has expired."""
         try:
             for attempt in range(2):
@@ -147,10 +158,7 @@ class TrackerClient:
                     timeout=ClientTimeout(total=4),
                 ) as response:
                     if response.status == 200:
-                        data = await response.json(content_type=None)
-                        if not isinstance(data, dict):
-                            raise TrackerError(f"{path} ne contient pas un objet JSON")
-                        return data
+                        return await decode(response)
                     location = urlsplit(response.headers.get("Location", ""))
                     login_required = response.status in (401, 403) or (
                         response.status == 302 and location.path == "/login"
@@ -163,11 +171,26 @@ class TrackerClient:
             raise TrackerError(f"Lecture de {path} impossible") from err
         raise TrackerAuthError("Session web refusée")
 
+    async def get_json(self, path: str) -> dict[str, Any]:
+        async def decode(response: ClientResponse) -> dict[str, Any]:
+            data = await response.json(content_type=None)
+            if not isinstance(data, dict):
+                raise TrackerError(f"{path} ne contient pas un objet JSON")
+            return data
+
+        return await self._read(path, decode)
+
     async def read_configuration(self) -> tuple[dict[str, Any], dict[str, Any]]:
         return await self.get_json("data_moteurs.json"), await self.get_json("data_capteurs.json")
 
     async def read_live(self) -> dict[str, Any]:
         return await self.get_json("data_sun_live.json")
+
+    async def read_solar_times(self) -> dict[str, Any]:
+        return await self.get_json("data_sun_static.json")
+
+    async def read_information(self) -> str:
+        return await self._read("AJax_MsgAlerte?Info=1", ClientResponse.text)
 
     async def read_wind_peak(self) -> float | None:
         data = await self.get_json("data_stats_static.json")

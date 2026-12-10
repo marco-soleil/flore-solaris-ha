@@ -3,6 +3,7 @@
 import logging
 from math import degrees
 from typing import Any
+from urllib.parse import urlsplit
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import (
@@ -11,6 +12,8 @@ from homeassistant.const import (
     STATE_ON,
     STATE_UNAVAILABLE,
     STATE_UNKNOWN,
+    UnitOfPressure,
+    UnitOfTime,
     UnitOfElectricPotential,
     UnitOfSpeed,
     UnitOfTemperature,
@@ -22,11 +25,20 @@ from homeassistant.helpers.event import (
     async_track_state_change_event,
     async_track_state_report_event,
 )
+from homeassistant.helpers.sun import get_astral_event_date
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
-from homeassistant.util.unit_conversion import ElectricPotentialConverter, SpeedConverter, TemperatureConverter
+from homeassistant.util import dt as dt_util
+from homeassistant.util.unit_conversion import (
+    DurationConverter,
+    ElectricPotentialConverter,
+    PressureConverter,
+    SpeedConverter,
+    TemperatureConverter,
+)
 
 from .api import _angle, _number
 from .const import (
+    CONF_ADDRESS,
     CONF_ELEVATION_REFERENCE,
     CONF_ENTITIES,
     CONF_TRACKER_AZIMUTH,
@@ -44,6 +56,9 @@ LOGGER = logging.getLogger(__name__)
 ANGLE_UNITS = ("", "°", "deg", "degree", "degrees", "rad", "radian", "radians")
 CONVERTERS = {
     "temperature": (TemperatureConverter, UnitOfTemperature.CELSIUS),
+    "enclosure_temperature": (TemperatureConverter, UnitOfTemperature.CELSIUS),
+    "pressure": (PressureConverter, UnitOfPressure.HPA),
+    "uptime": (DurationConverter, UnitOfTime.SECONDS),
     "voltage": (ElectricPotentialConverter, UnitOfElectricPotential.VOLT),
     "wind": (SpeedConverter, UnitOfSpeed.KILOMETERS_PER_HOUR),
     "wind_peak": (SpeedConverter, UnitOfSpeed.KILOMETERS_PER_HOUR),
@@ -62,13 +77,24 @@ def read_angle(state: State | None, *, azimuth: bool = False, from_flat: bool = 
     return _angle(90 - value if from_flat else value, azimuth=azimuth)
 
 
-def _read_measurement(field: str, state: State | None) -> float | None:
+def _read_measurement(field: str, state: State | None) -> float | dict[str, Any] | None:
     if state is None or (value := _number(state.state)) is None:
         return None
+    unit = state.attributes.get(ATTR_UNIT_OF_MEASUREMENT)
     if field == "humidity":
         return value if 0 <= value <= 100 else None
+    if field == "brightness":
+        return value if value >= 0 and unit in (None, "", "%", "lx") else None
+    if field == "wifi_signal":
+        return value if -127 <= value < 0 and unit in (None, "", "dBm") else None
+    if field in ("horizontal_actuator", "vertical_actuator"):
+        if unit == "%":
+            return {"value": value, "unit": "%"} if 0 <= value <= 100 else None
+        if value >= 0 and (unit or "s") in DurationConverter.VALID_UNITS:
+            return {"value": DurationConverter.convert(value, unit or "s", "s"), "unit": "s"}
+        return None
     converter, target = CONVERTERS[field]
-    unit = state.attributes.get(ATTR_UNIT_OF_MEASUREMENT) or target
+    unit = unit or target
     if unit not in converter.VALID_UNITS:
         return None
     return _number(converter.convert(value, unit, target))
@@ -89,6 +115,8 @@ class EntityTrackerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._entity_ids: dict[str, str] = {}
         self._energy_ids: dict[str, list[str | None]] = {}
         self._subscriptions: list[CALLBACK_TYPE] = []
+        self._solar_cache_key = None
+        self._solar_details: dict[str, Any] = {}
 
     @callback
     def async_start(self) -> None:
@@ -144,6 +172,29 @@ class EntityTrackerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 angles.append(_angle(defaults.get(key), azimuth=azimuth))
         return angles[0], angles[1]
 
+    def _local_solar_details(self) -> dict[str, Any]:
+        sun = self.hass.states.get(SUN_ENTITY)
+        if not sun or sun.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
+            return {}
+        config = self.hass.config
+        day = dt_util.now().date()
+        key = (day, config.latitude, config.longitude, config.elevation, config.time_zone)
+        if key == self._solar_cache_key:
+            return self._solar_details
+        from astral import Observer
+        from astral.sun import azimuth
+
+        events = {event: get_astral_event_date(self.hass, event, day) for event in ("sunrise", "noon", "sunset")}
+        times = {key: dt_util.as_local(event).strftime("%H:%M") for key, event in events.items() if event is not None}
+        details: dict[str, Any] = {"solar_times": times}
+        if (sunrise := events["sunrise"]) is not None and (sunset := events["sunset"]) is not None:
+            observer = Observer(config.latitude, config.longitude, config.elevation)
+            details["solar_amplitude"] = (azimuth(observer, sunset) - azimuth(observer, sunrise)) % 360
+            times["daylight_minutes"] = int((sunset - sunrise).total_seconds() / 60)
+        self._solar_cache_key = key
+        self._solar_details = details
+        return details
+
     def _snapshot(self) -> dict[str, Any]:
         sun_azimuth, sun_elevation = self._sun()
         azimuth_state = self._state(CONF_TRACKER_AZIMUTH)
@@ -159,10 +210,13 @@ class EntityTrackerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             azimuth = previous.get(CONF_TRACKER_AZIMUTH)
             elevation = previous.get(CONF_TRACKER_ELEVATION)
 
+        brightness = self._state("brightness")
         return {
+            **self._local_solar_details(),
             CONF_TRACKER_AZIMUTH: azimuth,
             CONF_TRACKER_ELEVATION: elevation,
             "position_valid": valid,
+            "address": urlsplit(self._data.get(CONF_ADDRESS, "")).netloc or None,
             "received_at": received_at,
             CONF_TRACKING_TYPE: self._data[CONF_TRACKING_TYPE],
             "sun_azimuth": sun_azimuth,
@@ -172,6 +226,7 @@ class EntityTrackerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 for direction in ENDSTOP_DIRECTIONS
             },
             **{field: _read_measurement(field, self._state(field)) for field in MEASUREMENT_FIELDS},
+            "brightness_unit": brightness.attributes.get(ATTR_UNIT_OF_MEASUREMENT) if brightness else None,
             "wind_source": "local" if "wind" in self._data[CONF_ENTITIES] else None,
             "automatic": _read_switch(self._state("automatic")),
             "moving": _read_switch(self._state("moving")),

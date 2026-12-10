@@ -41,7 +41,9 @@
             "data": {
               "sun_azimuth": "Sun azimuth", "sun_elevation": "Sun elevation", "wind": "Wind",
               "wind_peak": "Daily maximum gust", "temperature": "Temperature",
-              "humidity": "Humidity", "voltage": "Voltage", "endstop_east": "East end stop", "endstop_west": "West end stop",
+              "humidity": "Humidity", "pressure": "Atmospheric pressure", "voltage": "Voltage", "endstop_east": "East end stop", "endstop_west": "West end stop",
+              "enclosure_temperature": "Enclosure temperature", "brightness": "Brightness", "uptime": "Uptime",
+              "wifi_signal": "Wi-Fi signal (dBm)", "horizontal_actuator": "Horizontal actuator position", "vertical_actuator": "Vertical actuator position",
               "endstop_north": "North end stop", "endstop_south": "South end stop", "moving": "Moving", "automatic": "Automatic mode",
               "safety": "Safety active", "alarm": "Alarm active"
             }

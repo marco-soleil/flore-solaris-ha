@@ -134,6 +134,8 @@ export const SKY_FRAGMENT = `
     color += vec3(0.16, 0.09, 0.09) * twilight * (1.0 - horizon);
 
     vec2 clouds = ray.xy / (0.25 + max(0.0, ray.z));
+    float drift = clock * 0.01256637;
+    clouds -= vec2(sin(drift) * (1.1 + weatherWind * 0.45), (cos(drift) - 1.0) * 0.35);
     float wisps = noise(clouds * vec2(4.0, 7.0)) * 0.7 + noise(clouds * vec2(10.0, 16.0)) * 0.3;
     float threshold = 0.65 - weather.x * 0.31;
     float overcast = smoothstep(0.56, 1.0, weather.x);

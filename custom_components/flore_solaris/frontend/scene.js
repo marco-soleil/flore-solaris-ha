@@ -8,6 +8,87 @@ const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 const smooth = value => value * value * (3 - 2 * value);
 const FOCUS = [0, 0, 1.34];
 const CAMERA_DISTANCE = 5.85;
+const MIN_EYE_HEIGHT = 0.46;
+const MIN_PITCH = Math.asin((MIN_EYE_HEIGHT - FOCUS[2]) / CAMERA_DISTANCE) * 180 / Math.PI;
+const MAX_PITCH = 22;
+const LED_RADIUS = .052;
+
+function ledMesh() {
+  const vertices = [];
+  const rows = 6, columns = 12;
+  const point = (row, column) => {
+    const latitude = Math.PI * row / rows - Math.PI / 2;
+    const longitude = 2 * Math.PI * column / columns;
+    const normal = [Math.cos(latitude) * Math.cos(longitude), Math.cos(latitude) * Math.sin(longitude), Math.sin(latitude)];
+    const highlight = Math.max(0, dot(normal, [-.35, -.35, .86]));
+    return [...times(normal, LED_RADIUS), .88 + .12 * highlight, .48 + .34 * highlight, .20 + .31 * highlight];
+  };
+  for (let row = 0; row < rows; row += 1) {
+    for (let column = 0; column < columns; column += 1) {
+      const a = point(row, column), b = point(row, column + 1);
+      const c = point(row + 1, column + 1), d = point(row + 1, column);
+      vertices.push(...a, ...b, ...c, ...a, ...c, ...d);
+    }
+  }
+  return new Float32Array(vertices);
+}
+function meshBounds(vertices) {
+  const minimum = [Infinity, Infinity, Infinity];
+  const maximum = [-Infinity, -Infinity, -Infinity];
+  for (let offset = 0; offset < vertices.length; offset += 6) {
+    for (let axis = 0; axis < 3; axis += 1) {
+      minimum[axis] = Math.min(minimum[axis], vertices[offset + axis]);
+      maximum[axis] = Math.max(maximum[axis], vertices[offset + axis]);
+    }
+  }
+  return { vertices, minimum, maximum };
+}
+
+function rayIntersects(part, transform, origin, ray, limit) {
+  if (!part.vertices.length) return false;
+  const [rotation, translation] = transform;
+  const camera = minus(origin, translation);
+  const local = [];
+  const direction = [];
+  let entry = 0;
+  let exit = limit;
+  for (let axis = 0; axis < 3; axis += 1) {
+    const column = rotation.slice(axis * 3, axis * 3 + 3);
+    const start = local[axis] = dot(camera, column);
+    const delta = direction[axis] = dot(ray, column);
+    if (Math.abs(delta) < 1e-8) {
+      if (start < part.minimum[axis] || start > part.maximum[axis]) return false;
+      continue;
+    }
+    const a = (part.minimum[axis] - start) / delta;
+    const b = (part.maximum[axis] - start) / delta;
+    entry = Math.max(entry, Math.min(a, b));
+    exit = Math.min(exit, Math.max(a, b));
+    if (entry > exit) return false;
+  }
+
+  const [dx, dy, dz] = direction;
+  const data = part.vertices;
+  // Match the triangles already rendered in WebGL, without reading GPU pixels.
+  for (let i = 0; i < data.length; i += 18) {
+    const ax = data[i + 6] - data[i], ay = data[i + 7] - data[i + 1], az = data[i + 8] - data[i + 2];
+    const bx = data[i + 12] - data[i], by = data[i + 13] - data[i + 1], bz = data[i + 14] - data[i + 2];
+    const px = dy * bz - dz * by, py = dz * bx - dx * bz, pz = dx * by - dy * bx;
+    const determinant = ax * px + ay * py + az * pz;
+    if (Math.abs(determinant) < 1e-8) continue;
+    const inverse = 1 / determinant;
+    const tx = local[0] - data[i], ty = local[1] - data[i + 1], tz = local[2] - data[i + 2];
+    const u = (tx * px + ty * py + tz * pz) * inverse;
+    if (u < 0 || u > 1) continue;
+    const qx = ty * az - tz * ay, qy = tz * ax - tx * az, qz = tx * ay - ty * ax;
+    const v = (dx * qx + dy * qy + dz * qz) * inverse;
+    if (v < 0 || u + v > 1) continue;
+    const distance = (bx * qx + by * qy + bz * qz) * inverse;
+    if (distance > 0 && distance < limit) return true;
+  }
+  return false;
+}
+
 
 const TRACKER_VERTEX = `
   attribute vec3 position, material;
@@ -82,7 +163,10 @@ function orientMeshes(azimuth, elevation) {
   return [[IDENTITY, ZERO], [swivel, ZERO], [panels, offset], [IDENTITY, ZERO]];
 }
 
-export function createSolarScene(canvas, { markers, compass, views, driveType = "separate" }) {
+export function createSolarScene(canvas, {
+  markers, diagnosticLayer, reception, cabinetAlarm, compass, views, elevationControls,
+  driveType = "separate", panelCount, panelLayout, cameraState,
+}) {
   const gl = canvas.getContext("webgl", { alpha: false, antialias: true, stencil: true });
   if (!gl) return null;
   const cameraUniforms = ["horizontal", "vertical", "camera", "eye", "projection"];
@@ -100,14 +184,18 @@ export function createSolarScene(canvas, { markers, compass, views, driveType = 
   const combined = driveType === "combined";
   const mesh = createTrackerGeometry({
     tracker_azimuth: 0, tracker_elevation: combined ? 90 : 0,
-  }, { driveType });
+  }, { driveType, panelCount, panelLayout });
   const parts = ["base", "swivel", "panels", "linkages"].map(name => {
     const buffer = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
     gl.bufferData(gl.ARRAY_BUFFER, mesh[name], name === "linkages" ? gl.DYNAMIC_DRAW : gl.STATIC_DRAW);
-    return { buffer, count: mesh[name].length / 6 };
+    return { buffer, count: mesh[name].length / 6, occluder: meshBounds(mesh[name]) };
   });
   const links = parts.at(-1);
+  const diodes = ledMesh();
+  const ledBuffer = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, ledBuffer);
+  gl.bufferData(gl.ARRAY_BUFFER, diodes, gl.STATIC_DRAW);
   const subscriptions = new AbortController();
   const options = { signal: subscriptions.signal };
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -116,14 +204,24 @@ export function createSolarScene(canvas, { markers, compass, views, driveType = 
   const trackerNeedle = compass.querySelector(".compass-tracker");
   const sunNeedle = compass.querySelector(".compass-sun");
   const headingLabel = compass.querySelector(".compass-heading");
-  let pose, segment, sampleTime, angles, endstopPoints, transforms;
+  let pose, segment, sampleTime, angles, endstopPoints, cabinet, transforms;
   let weather = null;
   let selectedView = views.find(button => button.getAttribute("aria-pressed") === "true")?.dataset.view;
-  let yaw = 0, pitch = VIEWS.front.pitch, cameraTransition, cameraNeedsPreset = true;
+  let yaw = cameraState?.yaw ?? 0;
+  let pitch = cameraState?.pitch ?? VIEWS.front.pitch;
+  let cameraNeedsPreset = cameraState?.needsPreset ?? true;
+  let cameraTransition, tiltTransition;
   let latitude, longitude, nextMoonUpdate = 0, moon = [0, 0, -1];
   let frame = 0, lastFrame = -Infinity, visible = true, disposed = false;
+  let ambientTimer = 0, lastReceipt, receptionPulse;
   let pointer, nextMeteor = 0, meteor;
-  let lastCompass = "";
+  let lastCompass = "", lastMarkerView = "", pendingMarkerChange = false;
+  const markerVisibility = new WeakMap();
+  const diagnosticPins = new Map();
+  const diagnosticCaptions = [];
+  const directions = { east: "E", west: "O", north: "N", south: "S" };
+  let lastDiagnostics = "";
+  let activeCabinetAlerts = [];
 
   function at(time) {
     const fraction = clamp((time - segment.start) / segment.duration, 0, 1);
@@ -136,18 +234,31 @@ export function createSolarScene(canvas, { markers, compass, views, driveType = 
     angles = [azimuth, elevation];
     const geometry = createTrackerGeometry({
       tracker_azimuth: azimuth, tracker_elevation: elevation,
-    }, { linkagesOnly: true, driveType });
+    }, { linkagesOnly: true, driveType, panelCount, panelLayout });
     endstopPoints = geometry.endstopPoints;
+    cabinet = geometry.cabinet;
     gl.bindBuffer(gl.ARRAY_BUFFER, links.buffer);
     gl.bufferSubData(gl.ARRAY_BUFFER, 0, geometry.linkages);
+    links.occluder = meshBounds(geometry.linkages);
     transforms = orientMeshes(azimuth, elevation);
     if (combined) transforms[2] = ecoPanelTransform(azimuth, elevation);
   }
 
   function setCamera(time, azimuth) {
     if (!selectedView) return;
-    const preset = combined && selectedView === "rear" ? { yaw: 119, pitch: -10 } : VIEWS[selectedView];
-    const targetYaw = azimuth + preset.yaw;
+    const back = { yaw: combined ? 119 : 204, pitch: -8 };
+    const preset = selectedView === "front" ? VIEWS.front : back;
+    const showCabinet = selectedView === "cabinet";
+    const cabinetYaw = Math.atan2(cabinet.outward[0], cabinet.outward[1]) * 180 / Math.PI;
+    const targetPitch = showCabinet ? -6 : preset.pitch;
+    const rear = azimuth + 180;
+    const sunlightYaw = pose.sun_azimuth + 180 + 18;
+    const sunFits = selectedView === "home" && Number.isFinite(pose.sun_azimuth)
+      && pose.sun_elevation >= 0 && pose.sun_elevation <= 30
+      && Math.abs(turn(rear, sunlightYaw)) <= 48 && Math.abs(turn(cabinetYaw, sunlightYaw)) <= 72;
+    const presetYaw = azimuth + preset.yaw;
+    const cabinetWouldBeHidden = selectedView === "home" && Math.abs(turn(cabinetYaw, presetYaw)) > 72;
+    const targetYaw = showCabinet || cabinetWouldBeHidden ? cabinetYaw : sunFits ? sunlightYaw : presetYaw;
     if (!cameraNeedsPreset && !cameraTransition) {
       if (Math.abs(turn(yaw, targetYaw)) > 35) clearPreset();
       return;
@@ -156,12 +267,12 @@ export function createSolarScene(canvas, { markers, compass, views, driveType = 
       const fraction = clamp((time - cameraTransition.start) / 520, 0, 1);
       const amount = smooth(fraction);
       yaw = wrap(cameraTransition.yaw + turn(cameraTransition.yaw, targetYaw) * amount);
-      pitch = cameraTransition.pitch + (preset.pitch - cameraTransition.pitch) * amount;
+      pitch = cameraTransition.pitch + (targetPitch - cameraTransition.pitch) * amount;
       if (fraction < 1) return;
       cameraTransition = null;
     }
     yaw = wrap(targetYaw);
-    pitch = preset.pitch;
+    pitch = targetPitch;
     cameraNeedsPreset = false;
   }
 
@@ -172,8 +283,9 @@ export function createSolarScene(canvas, { markers, compass, views, driveType = 
     const vertical = plus(times(bearing, -Math.sin(angle)), times(zAxis, Math.cos(angle)));
     const camera = plus(times(bearing, Math.cos(angle)), times(zAxis, Math.sin(angle)));
     const compact = aspect < 1.35;
-    const eye = plus(plus(FOCUS, times(camera, CAMERA_DISTANCE)), times(horizontal, compact ? 0.38 : 0));
-    const scale = CAMERA_DISTANCE / Math.max(compact ? 2.1 : 1.90, 2.04 / aspect);
+    const eye = plus(plus(FOCUS, times(camera, CAMERA_DISTANCE)), times(horizontal, compact ? .32 : 0));
+    const fit = panelCount > 6 ? 1.28 : panelCount > 2 ? 1.13 : 1.06;
+    const scale = CAMERA_DISTANCE / (fit * Math.max(compact ? 2.1 : 1.90, 2.04 / aspect));
     return { horizontal, vertical, camera, eye, projection: [scale / aspect, scale] };
   }
 
@@ -269,18 +381,207 @@ export function createSolarScene(canvas, { markers, compass, views, driveType = 
     drawParts();
   }
 
-  function updateMarkers(axes, width, height) {
+  function drawEndstopLights() {
+    if (!Object.values(pose.endstops ?? {}).some(stop => stop.active)) return;
+    gl.uniformMatrix3fv(tracker.uniform.rotation, false, IDENTITY);
+    gl.uniform3f(tracker.uniform.lighting, 1, 1, 1);
+    gl.bindBuffer(gl.ARRAY_BUFFER, ledBuffer);
+    gl.vertexAttribPointer(tracker.position, 3, gl.FLOAT, false, 24, 0);
+    gl.vertexAttribPointer(material, 3, gl.FLOAT, false, 24, 12);
+    for (const [direction, point] of Object.entries(endstopPoints)) {
+      if (!pose.endstops?.[direction]?.active || diagnosticPins.has(direction)) continue;
+      gl.uniform3fv(tracker.uniform.offset, point);
+      gl.drawArrays(gl.TRIANGLES, 0, diodes.length / 6);
+    }
+  }
+
+  function partHidesLight(axes, ray) {
+    const distance = Math.hypot(...ray);
+    const front = times(ray, -LED_RADIUS / distance);
+    const limit = 1 - .003 / distance;
+    const probes = [
+      plus(ray, front),
+      ...[axes.horizontal, axes.vertical].flatMap(axis => [-1, 1].map(side => (
+        plus(plus(ray, times(front, .60)), times(axis, side * .76 * LED_RADIUS))
+      ))),
+    ];
+    return probes.every(probe => parts.some((part, index) => (
+      rayIntersects(part.occluder, transforms[index], axes.eye, probe, limit)
+    )));
+  }
+
+  function revealMarker(element, visible, time) {
+    const previous = markerVisibility.get(element);
+    if (!previous) {
+      markerVisibility.set(element, { aim: visible, visible, since: time });
+      element.toggleAttribute("data-visible", visible);
+      return;
+    }
+    if (previous.aim !== visible) {
+      previous.aim = visible;
+      previous.since = time;
+    }
+    if (previous.visible === visible) return;
+    if (time - previous.since < (visible ? 100 : 55)) {
+      pendingMarkerChange = true;
+      return;
+    }
+    previous.visible = visible;
+    element.toggleAttribute("data-visible", visible);
+  }
+
+  function projectPoint(axes, width, height, point) {
+    const ray = minus(point, axes.eye);
+    const depth = -dot(ray, axes.camera);
+    if (depth <= 0) return null;
+    const x = width * (0.5 + dot(ray, axes.horizontal) * axes.projection[0] / (2 * depth));
+    const y = height * (0.5 - dot(ray, axes.vertical) * axes.projection[1] / (2 * depth));
+    return { x, y, ray };
+  }
+
+  function projectCabinet(axes, width, height, point) {
+    if (dot(minus(axes.eye, point), cabinet.outward) <= .1) return null;
+    const position = projectPoint(axes, width, height, point);
+    if (!position || position.x < 6 || position.x > width - 6 || position.y < 6 || position.y > height - 6) return null;
+    const limit = 1 - .002 / Math.hypot(...position.ray);
+    const hidden = parts.some((part, index) => rayIntersects(part.occluder, transforms[index], axes.eye, position.ray, limit));
+    return hidden ? null : position;
+  }
+
+  function showCabinetAlert(alerts, severity) {
+    const refocus = alerts.some(alert => !activeCabinetAlerts.includes(alert))
+      || (alerts.length && severity === "red" && cabinetAlarm.dataset.severity === "amber");
+    activeCabinetAlerts = alerts;
+    const level = alerts.length ? severity : "";
+    const changed = cabinetAlarm.dataset.severity !== level;
+    cabinetAlarm.dataset.severity = level;
+    if (refocus) selectView("cabinet");
+    return changed;
+  }
+
+  function showReception(receivedAt, available) {
+    const state = !Number.isFinite(receivedAt) ? "" : available ? "live" : "offline";
+    if (reception.dataset.state !== state) {
+      reception.dataset.state = state;
+      reception.title = state === "live" ? "Données du traqueur reçues" : "Liaison traqueur interrompue";
+      reception.setAttribute("aria-label", reception.title);
+      scheduleRender();
+    }
+    if (state !== "live") {
+      receptionPulse?.cancel();
+      lastReceipt = undefined;
+      return;
+    }
+    if (Number.isFinite(lastReceipt) && receivedAt <= lastReceipt) return;
+    lastReceipt = receivedAt;
+    if (reducedMotion.matches || document.hidden || !visible) return;
+    receptionPulse?.cancel();
+    receptionPulse = reception.firstElementChild.animate(
+      [{ transform: "scale(.75)", opacity: .8 }, { transform: "scale(1.8)", opacity: 0 }],
+      { duration: 780, easing: "ease-out" },
+    );
+  }
+
+  function setDiagnostics(items = []) {
+    const located = items.map(item => ({
+      ...item, targets: item.targets.filter(target => Object.hasOwn(markers, target)),
+    })).filter(item => item.targets.length);
+    const signature = JSON.stringify(located);
+    if (signature === lastDiagnostics) return false;
+    lastDiagnostics = signature;
+    diagnosticPins.clear();
+    diagnosticCaptions.length = 0;
+    for (const { targets, label: text, severity } of located) {
+      for (const target of targets) {
+        const element = document.createElement("div");
+        element.className = "diagnostic-pin";
+        element.dataset.target = target;
+        element.dataset.severity = severity;
+        element.hidden = true;
+        const symbol = document.createElement("span");
+        symbol.className = "diagnostic-symbol";
+        symbol.textContent = targets.length > 1 ? directions[target] : severity === "alarm" ? "!" : "i";
+        element.append(symbol);
+        diagnosticPins.set(target, element);
+      }
+      const label = document.createElement("span");
+      label.className = "diagnostic-caption";
+      label.dataset.severity = severity;
+      label.textContent = text;
+      label.hidden = true;
+      diagnosticCaptions.push({ label, targets });
+    }
+    diagnosticLayer.replaceChildren(...diagnosticPins.values(), ...diagnosticCaptions.map(group => group.label));
+    return true;
+  }
+
+  function updateMarkers(axes, width, height, time) {
+    const active = Object.values(markers).map(element => pose.endstops?.[element.dataset.marker]?.active ? 1 : 0);
+    const signature = [yaw, pitch, ...angles, width, height, ...active, lastDiagnostics, cabinetAlarm.dataset.severity, reception.dataset.state].join("/");
+    if (signature === lastMarkerView && !pendingMarkerChange) return;
+    lastMarkerView = signature;
+    pendingMarkerChange = false;
+
     for (const [direction, element] of Object.entries(markers)) {
-      element.hidden = true;
-      if (!pose.endstops?.[direction]?.active) continue;
-      const relative = minus(endstopPoints[direction], axes.eye);
-      const z = -dot(relative, axes.camera);
-      const x = width * (0.5 + dot(relative, axes.horizontal) * axes.projection[0] / (2 * z));
-      const y = height * (0.5 - dot(relative, axes.vertical) * axes.projection[1] / (2 * z));
-      if (z <= 0 || x < 8 || x > width - 8 || y < 8 || y > height - 8) continue;
+      if (!pose.endstops?.[direction]?.active || diagnosticPins.has(direction)) {
+        element.hidden = true;
+        element.removeAttribute("data-visible");
+        markerVisibility.delete(element);
+        continue;
+      }
       element.hidden = false;
+      const point = endstopPoints[direction];
+      const projected = projectPoint(axes, width, height, point);
+      if (!projected || projected.x < 6 || projected.x > width - 6 || projected.y < 6 || projected.y > height - 6) {
+        revealMarker(element, false, time);
+        continue;
+      }
+      const { x, y, ray } = projected;
+      const occluded = partHidesLight(axes, ray);
+      const axis = minus([0, 0, point[2]], axes.eye);
+      const mastX = width * (0.5 + dot(axis, axes.horizontal) * axes.projection[0] / (-2 * dot(axis, axes.camera)));
+      const shift = clamp((x - mastX) * .50, -15, 15);
+      element.style.setProperty("--label-shift", `${clamp(shift, 26 - x, width - x - 26)}px`);
       element.style.left = `${x}px`;
       element.style.top = `${y}px`;
+      revealMarker(element, !occluded, time);
+    }
+
+    const positions = new Map();
+    for (const [target, element] of diagnosticPins) {
+      const projected = projectPoint(axes, width, height, endstopPoints[target]);
+      if (!projected) {
+        element.hidden = true;
+        continue;
+      }
+      const { x, y, ray } = projected;
+      element.hidden = x < 0 || x > width || y < 0 || y > height;
+      if (element.hidden) continue;
+      element.style.left = `${x}px`;
+      element.style.top = `${y}px`;
+      element.toggleAttribute("data-behind", partHidesLight(axes, ray));
+      positions.set(target, projected);
+    }
+    for (const { label, targets } of diagnosticCaptions) {
+      const points = targets.flatMap(target => positions.has(target) ? [positions.get(target)] : []);
+      label.hidden = !points.length;
+      if (label.hidden) continue;
+      const x = points.reduce((sum, point) => sum + point.x, 0) / points.length;
+      const top = Math.min(...points.map(point => point.y));
+      const below = top < 36;
+      const y = below ? Math.min(height - 22, Math.max(...points.map(point => point.y)) + 16) : top - 16;
+      label.style.left = `${clamp(x, 58, width - 58)}px`;
+      label.style.top = `${y}px`;
+      label.toggleAttribute("data-below", below);
+    }
+    const signal = reception.dataset.state && projectCabinet(axes, width, height, cabinet.reception);
+    const alert = cabinetAlarm.dataset.severity && projectCabinet(axes, width, height, cabinet.alert);
+    for (const [element, position] of [[reception, signal], [cabinetAlarm, alert]]) {
+      element.hidden = !position;
+      if (position) {
+        element.style.left = `${position.x}px`;
+        element.style.top = `${position.y}px`;
+      }
     }
   }
 
@@ -306,7 +607,7 @@ export function createSolarScene(canvas, { markers, compass, views, driveType = 
   function render(time) {
     frame = 0;
     if (!pose || !visible || document.hidden) return;
-    const interactive = time < segment.start + segment.duration || cameraTransition || pointer;
+    const interactive = time < segment.start + segment.duration || cameraTransition || tiltTransition || pointer;
     if (time - lastFrame < (interactive ? 15 : 31)) {
       scheduleRender();
       return;
@@ -317,6 +618,14 @@ export function createSolarScene(canvas, { markers, compass, views, driveType = 
     const [azimuth, angle] = at(time);
     updateGeometry(azimuth, angle);
     setCamera(time, azimuth);
+    if (tiltTransition) {
+      const progress = clamp((time - tiltTransition.start) / 210, 0, 1);
+      pitch = tiltTransition.from + (tiltTransition.target - tiltTransition.from) * smooth(progress);
+      if (progress === 1) tiltTransition = null;
+    }
+    for (const control of elevationControls) {
+      control.disabled = Number(control.dataset.tilt) > 0 ? pitch >= MAX_PITCH : pitch <= MIN_PITCH;
+    }
     const dpr = Math.min(Math.max(window.devicePixelRatio || 1, 1.3), 2, Math.sqrt(1550000 / (width * height)));
     const pixelsX = Math.max(1, Math.round(width * dpr)), pixelsY = Math.max(1, Math.round(height * dpr));
     if (canvas.width !== pixelsX || canvas.height !== pixelsY) {
@@ -324,6 +633,7 @@ export function createSolarScene(canvas, { markers, compass, views, driveType = 
       canvas.height = pixelsY;
     }
     const axes = cameraAxes(width / height);
+    canvas.dataset.cameraHeight = axes.eye[2].toFixed(3);
     const hasSun = Number.isFinite(pose.sun_elevation) && Number.isFinite(pose.sun_azimuth);
     const elevation = hasSun ? pose.sun_elevation : 20;
     const sun = hasSun ? skyDirection(pose.sun_azimuth, elevation) : [0, 0, -1];
@@ -331,22 +641,30 @@ export function createSolarScene(canvas, { markers, compass, views, driveType = 
     gl.clear(gl.DEPTH_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
     drawSky(axes, sun, elevation, time);
     drawTracker(axes, sun, elevation);
-    updateMarkers(axes, width, height);
+    drawEndstopLights();
+    updateMarkers(axes, width, height, time);
     updateCompass(azimuth, hasSun ? elevation : -90);
     const animatedWeather = weather?.rain || weather?.snow;
     const hasStars = elevation < -5 && (weather?.clouds ?? 0) < 0.95;
-    if (interactive || (!reducedMotion.matches && (hasStars || animatedWeather))) scheduleRender();
+    const driftingClouds = (weather?.clouds ?? .22) >= .14;
+    if (interactive || pendingMarkerChange || (!reducedMotion.matches && (hasStars || animatedWeather))) {
+      scheduleRender();
+    } else if (!reducedMotion.matches && driftingClouds) {
+      ambientTimer = setTimeout(scheduleRender, 65);
+    }
   }
 
   function scheduleRender() {
-    if (!frame && !disposed && visible) frame = requestAnimationFrame(render);
+    clearTimeout(ambientTimer);
+    if (!frame && !disposed && visible && !document.hidden) frame = requestAnimationFrame(render);
   }
 
-  function selectView(button) {
-    selectedView = button.dataset.view;
+  function selectView(view) {
+    tiltTransition = null;
+    selectedView = view;
     cameraNeedsPreset = true;
     cameraTransition = reducedMotion.matches ? null : { start: performance.now(), yaw, pitch };
-    views.forEach(item => item.setAttribute("aria-pressed", String(item === button)));
+    views.forEach(item => item.setAttribute("aria-pressed", String(item.dataset.view === view)));
     scheduleRender();
   }
 
@@ -356,30 +674,49 @@ export function createSolarScene(canvas, { markers, compass, views, driveType = 
     views.forEach(button => button.setAttribute("aria-pressed", "false"));
   }
 
-  function orbit(step) {
+  function orbit(step, vertical = 0) {
+    tiltTransition = null;
     yaw = wrap(yaw - step);
+    pitch = clamp(pitch + vertical, MIN_PITCH, MAX_PITCH);
     clearPreset();
     scheduleRender();
   }
 
-  views.forEach(button => button.addEventListener("click", () => selectView(button), options));
+  function tilt(step) {
+    const target = clamp((tiltTransition?.target ?? pitch) + step, MIN_PITCH, MAX_PITCH);
+    clearPreset();
+    if (reducedMotion.matches) pitch = target;
+    else tiltTransition = { start: performance.now(), from: pitch, target };
+    scheduleRender();
+  }
+
+  views.forEach(button => button.addEventListener("click", () => selectView(button.dataset.view), options));
+  for (const control of elevationControls) {
+    control.addEventListener("click", () => tilt(Number(control.dataset.tilt)), options);
+  }
   canvas.addEventListener("pointerdown", event => {
     if (event.button !== 0 || pointer) return;
-    pointer = { id: event.pointerId, x: event.clientX };
+    pointer = { id: event.pointerId, x: event.clientX, y: event.clientY };
     canvas.setPointerCapture(event.pointerId);
   }, options);
   canvas.addEventListener("pointermove", event => {
-    if (pointer?.id !== event.pointerId || pointer.x === event.clientX) return;
-    orbit((event.clientX - pointer.x) * 0.55);
+    if (pointer?.id !== event.pointerId) return;
+    const x = event.clientX - pointer.x;
+    const y = event.pointerType === "touch" ? 0 : (event.clientY - pointer.y) * 0.24;
+    if (x || y) orbit(x * 0.55, y);
     pointer.x = event.clientX;
+    pointer.y = event.clientY;
   }, options);
   for (const name of ["pointerup", "pointercancel", "lostpointercapture"]) {
     canvas.addEventListener(name, event => { if (pointer?.id === event.pointerId) pointer = null; }, options);
   }
   canvas.addEventListener("keydown", event => {
-    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    const steps = { ArrowLeft: [-12, 0], ArrowRight: [12, 0], ArrowUp: [0, 4], ArrowDown: [0, -4] };
+    const step = steps[event.key];
+    if (!step) return;
     event.preventDefault();
-    orbit(event.key === "ArrowLeft" ? -12 : 12);
+    if (step[0]) orbit(step[0]);
+    else tilt(step[1]);
   }, options);
   document.addEventListener("visibilitychange", scheduleRender, options);
   reducedMotion.addEventListener("change", scheduleRender, options);
@@ -392,25 +729,31 @@ export function createSolarScene(canvas, { markers, compass, views, driveType = 
   intersection.observe(canvas);
 
   return {
+    getCamera() {
+      return { yaw, pitch, needsPreset: cameraNeedsPreset || Boolean(cameraTransition) };
+    },
     setWeather(value) {
       weather = value;
       scheduleRender();
     },
+    showReception,
     setPose(value, context = {}) {
       const time = performance.now();
-      if (context.latitude !== latitude || context.longitude !== longitude) {
+      const locationChanged = context.latitude !== latitude || context.longitude !== longitude;
+      if (locationChanged) {
         ({ latitude, longitude } = context);
         nextMoonUpdate = 0;
       }
       const azimuth = value.tracker_azimuth, elevation = value.tracker_elevation;
-      if (!pose || context.reset || reducedMotion.matches) {
+      const anglesChanged = azimuth !== pose?.tracker_azimuth || elevation !== pose?.tracker_elevation;
+      if (!pose || context.reset || (anglesChanged && reducedMotion.matches)) {
         segment = { azimuth, elevation, azimuthStep: 0, elevationStep: 0, start: time, duration: 1 };
         cameraTransition = null;
         if (!pose || context.reset) {
-          cameraNeedsPreset = true;
+          if (pose || !cameraState) cameraNeedsPreset = true;
           nextMoonUpdate = 0;
         }
-      } else if (azimuth !== pose.tracker_azimuth || elevation !== pose.tracker_elevation) {
+      } else if (anglesChanged) {
         const [fromAzimuth, fromElevation] = at(time);
         segment = {
           azimuth: fromAzimuth, elevation: fromElevation,
@@ -418,17 +761,31 @@ export function createSolarScene(canvas, { markers, compass, views, driveType = 
           start: time, duration: clamp(time - sampleTime, 520, 2200),
         };
       }
+      const sunlightChanged = value.sun_azimuth !== pose?.sun_azimuth || value.sun_elevation !== pose?.sun_elevation;
+      const endstopsChanged = Object.keys(markers).some(direction =>
+        value.endstops?.[direction]?.active !== pose?.endstops?.[direction]?.active);
       sampleTime = time;
       pose = value;
-      scheduleRender();
+      const diagnosticsChanged = setDiagnostics(value.diagnostics);
+      const cabinetChanged = showCabinetAlert(value.cabinet_alerts ?? [], value.cabinetSeverity);
+      showReception(value.received_at, !context.offline);
+      if (context.reset || locationChanged || anglesChanged || sunlightChanged || endstopsChanged || diagnosticsChanged || cabinetChanged) {
+        scheduleRender();
+      }
     },
     dispose() {
       disposed = true;
+      diagnosticLayer.replaceChildren();
+      receptionPulse?.cancel();
+      reception.hidden = true;
+      cabinetAlarm.hidden = true;
+      clearTimeout(ambientTimer);
       subscriptions.abort();
       resize.disconnect();
       intersection.disconnect();
       if (frame) cancelAnimationFrame(frame);
       gl.deleteBuffer(skyBuffer);
+      gl.deleteBuffer(ledBuffer);
       parts.forEach(({ buffer }) => gl.deleteBuffer(buffer));
       gl.deleteProgram(sky.program);
       gl.deleteProgram(tracker.program);

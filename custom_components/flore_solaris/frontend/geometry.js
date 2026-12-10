@@ -31,7 +31,41 @@ export function ecoPanelTransform(azimuth, elevation) {
   return [[...rail, ...beam, ...normal], minus(upperHinge, times(normal, ECO_MAST_PIVOT[2] + ECO_HINGE_GAP))];
 }
 
-export function createTrackerGeometry(pose, { linkagesOnly = false, driveType = "separate" } = {}) {
+export function createTrackerGeometry(pose, {
+  linkagesOnly = false, driveType = "separate",
+  panelCount = driveType === "combined" ? 4 : 2, panelLayout = "horizontal",
+} = {}) {
+  const vertical = panelLayout === "vertical";
+  const combined = driveType === "combined";
+  const portraitColumns = panelCount === 4 ? 2 : Math.min(panelCount, 3);
+  const landscapeColumns = panelCount <= 2 ? 1 : panelCount <= 6 ? 2 : 3;
+  const portraitRows = Math.ceil(panelCount / portraitColumns);
+  const landscapeRows = Math.ceil(panelCount / landscapeColumns);
+  const columns = vertical ? portraitColumns : landscapeColumns;
+  const rows = vertical ? portraitRows : landscapeRows;
+  const moduleWidth = combined ? (portraitColumns < 3 ? 1.525 : 1.15)
+    : (portraitRows > 1 ? 1.05 : portraitColumns === 3 ? 1.15 : 1.35);
+  const moduleHeight = combined ? .896 : portraitRows > 1 ? 1.31 : 1.82;
+  const longSide = Math.max(moduleWidth, moduleHeight);
+  const shortSide = Math.min(moduleWidth, moduleHeight);
+  const width = vertical ? shortSide : longSide;
+  const height = vertical ? longSide : shortSide;
+  const maxWidth = Math.max(portraitColumns * shortSide, landscapeColumns * longSide);
+  const maxHeight = Math.max(portraitRows * longSide, landscapeRows * shortSide);
+  const scale = Math.min(1, 3.8 / maxWidth, 3.2 / maxHeight);
+  const panelWidth = scale * width;
+  const panelHeight = scale * height;
+  const halfWidth = columns * panelWidth / 2;
+  const halfHeight = rows * panelHeight / 2;
+  const modulePositions = Array.from({ length: panelCount }, (_, index) => {
+    const row = Math.floor(index / columns);
+    const modules = Math.min(columns, panelCount - row * columns);
+    const across = index % columns - (modules - 1) / 2;
+    const up = row - (rows - 1) / 2;
+    return [across * panelWidth, up * panelHeight];
+  });
+  const cellsAcross = panelWidth > panelHeight ? 10 : 6;
+  const cellsUp = panelWidth > panelHeight ? 6 : 10;
   const azimuth = degrees(pose.tracker_azimuth);
   const elevation = degrees(pose.tracker_elevation);
   const front = [Math.sin(azimuth), Math.cos(azimuth), 0];
@@ -98,6 +132,26 @@ export function createTrackerGeometry(pose, { linkagesOnly = false, driveType = 
     }
   }
 
+  function drawCabinet(height, outward, sensor) {
+    const side = cross(outward, zAxis);
+    const axes = [side, outward, zAxis];
+    const at = (u, depth, z) => plus([0, 0, height + z], plus(times(side, u), times(outward, depth)));
+    const body = [.29, .35, .35], cover = [.36, .41, .40];
+    box(at(0, .090, 0), [.105, .027, .10], axes, materials.steel);
+    box(at(0, .144, 0), [.142, .069, .124], axes, body);
+    box(at(0, .215, 0), [.147, .010, .130], axes, cover);
+    for (const x of [-.072, .072]) {
+      tube(at(x, .225, .063), at(x, .230, .063), .018, materials.rubber, 8);
+    }
+    for (const x of [-.072, .064]) {
+      box(at(x, .145, -.143), [.023, .023, .018], axes, materials.rubber);
+    }
+    const cable = [sensor, at(-.167, .145, .160), at(-.169, .145, -.105),
+      at(-.135, .145, -.178), at(-.086, .145, -.190), at(-.072, .145, -.156)];
+    for (let i = 1; i < cable.length; i += 1) tube(cable[i - 1], cable[i], .007, materials.rubber, 8);
+    return { reception: at(-.072, .234, .063), alert: at(.072, .234, .063), outward };
+  }
+
   if (driveType === "combined") {
     // The lower beam pivots on the square mast. The upper frame rolls about
     // the two hinges along that beam, as in the Eco-Worthy assembly guide.
@@ -145,25 +199,29 @@ export function createTrackerGeometry(pose, { linkagesOnly = false, driveType = 
       vertices = panels;
       box(upper(0, 0, .018), [.061, .73, .055], upperAxes, zinc);
       for (const y of [-.45, .45]) {
-        box(upper(0, y, .105), [1.50, .045, .035], upperAxes, zinc);
+        box(upper(0, y, .105), [halfWidth - .025, .045, .035], upperAxes, zinc);
       }
-      for (const x of [-1.12, -.37, .37, 1.12]) {
-        box(upper(x, 0, .155), [.025, .86, .025], upperAxes, railZinc);
+      for (const x of [-.74, -.24, .24, .74].map(factor => factor * halfWidth)) {
+        box(upper(x, 0, .155), [.025, halfHeight - .032, .025], upperAxes, railZinc);
       }
 
-      for (const x of [-.765, .765]) {
-        for (const y of [-.448, .448]) {
-          box(upper(x, y, .199), [.738, .429, .018], upperAxes, materials.backsheet, materials.cellBed);
-          for (const side of [-1, 1]) {
-            box(upper(x + side * .736, y, .209), [.014, .44, .029], upperAxes, zinc);
-            box(upper(x, y + side * .424, .209), [.721, .014, .029], upperAxes, zinc);
-          }
-          for (let col = 0; col < 9; col++) for (let row = 0; row < 5; row++) {
-            const left = x - .69 + col * .154, low = y - .375 + row * .151;
-            face([upper(left, low, .222), upper(left + .145, low, .222),
-              upper(left + .145, low + .141, .222), upper(left, low + .141, .222)],
-              materials.glass, .90 + ((row * 7 + col * 13) % 8) * .023);
-          }
+      const frameWidth = panelWidth / 2 - .025;
+      const frameHeight = panelHeight / 2 - .018;
+      for (const [x, y] of modulePositions) {
+        box(upper(x, y, .199), [frameWidth, frameHeight, .018], upperAxes, materials.backsheet, materials.cellBed);
+        for (const side of [-1, 1]) {
+          box(upper(x + side * frameWidth, y, .209), [.014, frameHeight + .012, .029], upperAxes, zinc);
+          box(upper(x, y + side * frameHeight, .209), [frameWidth - .014, .014, .029], upperAxes, zinc);
+        }
+        const cellWidth = (2 * frameWidth - .08) / cellsAcross;
+        const cellHeight = (2 * frameHeight - .08) / cellsUp;
+        for (let col = 0; col < cellsAcross; col += 1) for (let row = 0; row < cellsUp; row += 1) {
+          const left = x - frameWidth + .04 + col * cellWidth;
+          const low = y - frameHeight + .04 + row * cellHeight;
+          const right = left + cellWidth - .008, high = low + cellHeight - .008;
+          face([upper(left, low, .222), upper(right, low, .222),
+            upper(right, high, .222), upper(left, high, .222)],
+            materials.glass, .90 + ((row * 7 + col * 13) % 8) * .023);
         }
       }
     }
@@ -187,44 +245,42 @@ export function createTrackerGeometry(pose, { linkagesOnly = false, driveType = 
     const westFoot = lower(-.029, .62, -.65), westHead = upper(-.76, .46, .072);
     actuator(southFoot, southHead, .32, xAxis);
     actuator(westFoot, westHead, .53, beam);
+    const cabinet = drawCabinet(.98, times(yAxis, -1), southFoot);
     return {
       base: new Float32Array(base),
       swivel: new Float32Array(swivel),
       panels: new Float32Array(panels),
       linkages: new Float32Array(linkages),
+      cabinet,
       endstopPoints: {
-        east: upper(1.37, .46, .109), west: upper(-1.37, .46, .109),
+        east: upper(halfWidth - .15, .46, .045), west: upper(-halfWidth + .15, .46, .045),
         north: southHead, south: southFoot,
       },
     };
   }
 
-  function blade(left, right) {
-    const middle = (left + right) / 2;
-    const halfWidth = (right - left) / 2;
-    const halfHeight = 0.91;
-    box(point(middle, 0, -0.016), [halfWidth - 0.008, halfHeight - 0.008, 0.029], panelAxes, materials.backsheet, materials.cellBed);
+  function blade(middle, center) {
+    const halfModule = panelWidth / 2 - .008;
+    const halfModuleHeight = panelHeight / 2;
+    box(point(middle, center, -.016), [halfModule - .008, halfModuleHeight - .014, .029], panelAxes, materials.backsheet, materials.cellBed);
     for (const side of [-1, 1]) {
-      box(point(middle + side * (halfWidth - 0.021), 0, 0.003), [0.021, halfHeight, 0.039], panelAxes, materials.frame);
-      box(point(middle, side * (halfHeight - 0.021), 0.003), [halfWidth - 0.042, 0.021, 0.039], panelAxes, materials.frame);
+      box(point(middle + side * (halfModule - .021), center, .003), [.021, halfModuleHeight - .006, .039], panelAxes, materials.frame);
+      box(point(middle, center + side * (halfModuleHeight - .021), .003), [halfModule - .042, .021, .039], panelAxes, materials.frame);
     }
-    const cellLeft = left + 0.060, cellRight = right - 0.060;
-    const cellBottom = -halfHeight + 0.065, cellTop = halfHeight - 0.065;
-    const columns = 6, rows = 10;
-    const dx = (cellRight - cellLeft) / columns, dy = (cellTop - cellBottom) / rows;
-    for (let row = 0; row < rows; row += 1) {
-      for (let col = 0; col < columns; col += 1) {
-        const u = cellLeft + dx * (col + 0.5), v = cellBottom + dy * (row + 0.5);
-        const x = dx / 2 - 0.006, y = dy / 2 - 0.006, trim = 0.011;
-        const stops = [[-x + trim,-y],[x - trim,-y],[x,-y + trim],[x,y - trim],[x - trim,y],[-x + trim,y],[-x,y - trim],[-x,-y + trim]];
-        face(stops.map(([px, py]) => point(u + px, v + py, 0.018)), materials.glass, 0.89 + ((row * 17 + col * 11) % 21) / 100);
-        for (const bus of [-0.043, 0, 0.043]) {
-          const bx = u + bus;
-          face([point(bx - 0.0013, v-y+0.004, 0.019), point(bx + 0.0013, v-y+0.004, 0.019), point(bx + 0.0013, v+y-0.004, 0.019), point(bx - 0.0013, v+y-0.004, 0.019)], materials.busbar, 0.49);
-        }
+    const dx = (2 * halfModule - .12) / cellsAcross, dy = (2 * halfModuleHeight - .13) / cellsUp;
+    for (let row = 0; row < cellsUp; row += 1) for (let col = 0; col < cellsAcross; col += 1) {
+      const u = middle - halfModule + .06 + dx * (col + .5);
+      const v = center - halfModuleHeight + .065 + dy * (row + .5);
+      const x = dx / 2 - .006, y = dy / 2 - .006, trim = .011;
+      const corners = [[-x + trim,-y],[x - trim,-y],[x,-y + trim],[x,y - trim],[x - trim,y],[-x + trim,y],[-x,y - trim],[-x,-y + trim]];
+      face(corners.map(([px, py]) => point(u + px, v + py, .018)), materials.glass, .89 + ((row * 17 + col * 11) % 21) / 100);
+      for (const bus of [-.23, 0, .23]) {
+        const bx = u + dx * bus;
+        face([point(bx - .0013, v-y+.004, .019), point(bx + .0013, v-y+.004, .019),
+          point(bx + .0013, v+y-.004, .019), point(bx - .0013, v+y-.004, .019)], materials.busbar, .49);
       }
     }
-    box(point(middle, 0.21, -0.071), [0.13, 0.073, 0.043], panelAxes, materials.connector);
+    box(point(middle, center + .21, -.071), [.13, .073, .043], panelAxes, materials.connector);
   }
 
   if (!linkagesOnly) {
@@ -250,19 +306,18 @@ export function createTrackerGeometry(pose, { linkagesOnly = false, driveType = 
 
     vertices = panels;
     for (const v of [-0.44, 0.46]) {
-      box(point(0, v, -0.105), [1.32, 0.035, 0.045], panelAxes, materials.support, materials.galvanized);
+      box(point(0, v, -0.105), [halfWidth - .03, .035, .045], panelAxes, materials.support, materials.galvanized);
     }
-    for (const u of [-0.72, 0.72]) {
-      box(point(u, 0, -0.153), [0.030, 0.60, 0.031], panelAxes, materials.steel);
+    for (const u of [-.54, .54].map(factor => halfWidth * factor)) {
+      box(point(u, 0, -0.153), [.030, halfHeight * .66, .031], panelAxes, materials.steel);
     }
     box(point(0, 0.46, -0.224), [0.040, 0.032, 0.119], panelAxes, materials.steel);
-    blade(-1.35, -0.018);
-    blade(0.018, 1.35);
+    for (const [x, y] of modulePositions) blade(x, y);
   }
 
   vertices = linkages;
   tube(mastPoint(0.02, 0, HINGE_HEIGHT), point(0, 0, -0.12), 0.068, materials.chrome, 12);
-  for (const u of [-0.72, 0.72]) {
+  for (const u of [-.54, .54].map(factor => halfWidth * factor)) {
     tube(mastPoint(0, 0.03, 1.80), point(u, -0.44, -0.18), 0.032, materials.support, 8);
   }
 
@@ -279,20 +334,18 @@ export function createTrackerGeometry(pose, { linkagesOnly = false, driveType = 
   }
   const sensor = plus(midpoint(jackLow, barrelEnd, 0.20), times(across, -0.048));
   box(sensor, [0.016,0.033,0.021], swivelAxes, materials.rubber);
-  const cable = [sensor, mastPoint(-0.07,-0.19,0.70), mastPoint(-0.08,-0.16,0.53), mastPoint(-0.07,-0.07,0.57), mastPoint(-0.07,-0.07,1.45)];
-  for (let i = 1; i < cable.length; i += 1) {
-    tube(cable[i - 1], cable[i], 0.009, materials.rubber, 8);
-  }
+  const cabinet = drawCabinet(.56, times(front, -1), sensor);
   return {
     base: new Float32Array(base),
     swivel: new Float32Array(swivel),
     panels: new Float32Array(panels),
     linkages: new Float32Array(linkages),
+    cabinet,
     endstopPoints: {
-      east: point(1.07, -0.43, -0.19),
-      west: point(-1.07, -0.43, -0.19),
-      north: midpoint(jackLow, jackHigh, 0.84),
-      south: sensor,
+      east: point(halfWidth * .79, -.43, -.19),
+      west: point(-halfWidth * .79, -.43, -.19),
+      north: plus(midpoint(jackLow, jackHigh, .84), times(across, -.025)),
+      south: plus(sensor, times(across, -.026)),
     },
   };
 }

@@ -40,6 +40,8 @@ export function resolveWeather(hass, configured, entities) {
     ?? (entities.length === 1 ? entities[0] : undefined);
 }
 
+const PRESSURE_TO_HPA = { hPa: 1, mbar: 1, Pa: .01, kPa: 10, bar: 1000, inHg: 33.864, mmHg: 1.33322 };
+
 export function normalizeWeather(entity) {
   if (!entity || entity.state === "unavailable" || entity.state === "unknown") return null;
 
@@ -52,6 +54,11 @@ export function normalizeWeather(entity) {
     ? SPEED_TO_KMH[attributes.wind_speed_unit] : null;
   const windKmh = speedFactor && Number.isFinite(attributes.wind_speed) && attributes.wind_speed >= 0
     ? attributes.wind_speed * speedFactor : null;
+  const temperature = Number.isFinite(attributes.temperature)
+    ? attributes.temperature_unit === "°F" ? (attributes.temperature - 32) / 1.8
+      : attributes.temperature_unit === "°C" ? attributes.temperature : null
+    : null;
+  const pressureFactor = PRESSURE_TO_HPA[attributes.pressure_unit];
   return {
     label: condition.label,
     cloudCoverage,
@@ -61,5 +68,9 @@ export function normalizeWeather(entity) {
     snow: condition.snow ?? 0,
     windBearing: windBearing(attributes.wind_bearing),
     windKmh,
+    temperature,
+    humidity: attributes.humidity,
+    pressure: Number.isFinite(pressureFactor) && Number.isFinite(attributes.pressure)
+      ? attributes.pressure * pressureFactor : null,
   };
 }

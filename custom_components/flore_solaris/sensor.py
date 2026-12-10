@@ -30,6 +30,8 @@ class FloreSolarisSensor(CoordinatorEntity[TrackerCoordinator | EntityTrackerCoo
         "tracker_azimuth", "tracker_elevation", "sun_azimuth", "sun_elevation",
         "endstops", "wind", "wind_peak", "temperature", "humidity", "voltage", "message",
         "energy", "received_at",
+        "pressure", "enclosure_temperature", "brightness", "uptime", "wifi_signal",
+        "horizontal_actuator", "vertical_actuator", "information", "diagnostics", "cabinet_alerts",
     })
 
     def __init__(self, entry: TrackerConfigEntry) -> None:

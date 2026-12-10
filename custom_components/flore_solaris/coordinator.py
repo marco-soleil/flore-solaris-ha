@@ -4,6 +4,7 @@ from datetime import timedelta
 import logging
 from time import monotonic, time
 from typing import Any
+from urllib.parse import urlsplit
 
 from aiohttp import CookieJar
 
@@ -14,13 +15,17 @@ from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.aiohttp_client import async_create_clientsession
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
-from .api import TrackerAuthError, TrackerClient, TrackerError, normalize_snapshot
+from .api import TrackerAuthError, TrackerClient, TrackerError, _number, normalize_snapshot
 from .const import CONFIG_REFRESH_SECONDS, DOMAIN, POLL_SECONDS
 from .energy import resolve_energy, resolve_energy_entities
 from .entity_tracker import EntityTrackerCoordinator
+from .telemetry import actuator_position, cabinet_severity, diagnostic_targets, parse_information, solar_details
 
 type TrackerConfigEntry = ConfigEntry[TrackerCoordinator | EntityTrackerCoordinator]
 LOGGER = logging.getLogger(__name__)
+SOLAR_REFRESH_SECONDS = 1800
+INFO_REFRESH_SECONDS = 15
+BATTERY_LOW_SECONDS = 5
 
 
 def create_client(
@@ -49,6 +54,56 @@ class TrackerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._wind_peak = None
         self.configuration: tuple[dict[str, Any], dict[str, Any]] | None = None
         self.next_config_refresh = 0.0
+        self._solar: dict[str, Any] = {}
+        self._next_solar_refresh = 0.0
+        self._information: list[dict[str, Any]] = []
+        self._info_level = 0
+        self._next_info_refresh = 0.0
+        self._battery_low_since: float | None = None
+
+    async def _read_solar(self, live: dict[str, Any], now: float) -> None:
+        if _number(live.get("CalculsCoordSoleil_OK")):
+            self._solar = {}
+            self._next_solar_refresh = 0
+        elif now >= self._next_solar_refresh:
+            try:
+                self._solar = solar_details(await self.client.read_solar_times())
+            except TrackerError:
+                self._next_solar_refresh = now + CONFIG_REFRESH_SECONDS
+            else:
+                self._next_solar_refresh = now + SOLAR_REFRESH_SECONDS
+
+    async def _read_information(self, level: float, now: float) -> None:
+        if not level:
+            self._information = []
+        elif level != self._info_level or now >= self._next_info_refresh:
+            try:
+                self._information = parse_information(await self.client.read_information())
+            except TrackerError:
+                if level != self._info_level:
+                    self._information = []
+            self._next_info_refresh = now + INFO_REFRESH_SECONDS
+        self._info_level = level
+
+    def _cabinet_alerts(self, snapshot: dict[str, Any], sensors: dict[str, Any], now: float) -> list[str]:
+        alerts = []
+        temperature = snapshot["enclosure_temperature"]
+        temperature_limit = _number(sensors.get("AlerteTemperatureCoffret"))
+        if temperature is not None and temperature_limit is not None and temperature > temperature_limit:
+            alerts.append("enclosure_temperature")
+        voltage = snapshot["voltage"]
+        voltage_limit = _number(sensors.get("SeuilAlerteBatt_V"))
+        if voltage is not None and voltage_limit is not None and 0 < voltage < voltage_limit:
+            if self._battery_low_since is None:
+                self._battery_low_since = now
+            elif now - self._battery_low_since >= BATTERY_LOW_SECONDS:
+                alerts.append("voltage")
+        else:
+            self._battery_low_since = None
+        wifi = snapshot["wifi_signal"]
+        if wifi is not None and wifi <= -90:
+            alerts.append("wifi_signal")
+        return alerts
 
     async def _async_update_data(self) -> dict[str, Any]:
         try:
@@ -66,6 +121,10 @@ class TrackerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             live = await self.client.read_live()
             receipt = int(time())
             snapshot = normalize_snapshot(*self.configuration, live)
+            now = monotonic()
+            await self._read_solar(live, now)
+            await self._read_information(snapshot["info_level"] or 0, now)
+            cabinet_alerts = self._cabinet_alerts(snapshot, self.configuration[1], now)
             if not snapshot["wind_source"]:
                 self._wind_peak = None
             elif refresh:
@@ -76,8 +135,16 @@ class TrackerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             entity_ids = resolve_energy_entities(self._registry, self._options)
             return {
                 **snapshot,
+                **self._solar,
+                "address": urlsplit(self.client.address).netloc,
                 "received_at": receipt,
                 "position_valid": True,
+                "horizontal_actuator": actuator_position(live.get("DecomptePositionHoriz")),
+                "vertical_actuator": actuator_position(live.get("DecomptePositionVert")),
+                "information": self._information,
+                "diagnostics": diagnostic_targets(snapshot, self._information),
+                "cabinet_alerts": cabinet_alerts,
+                "cabinet_severity": cabinet_severity(cabinet_alerts, self._information),
                 "wind_peak": self._wind_peak,
                 "energy": resolve_energy(self.hass, self._options, entity_ids, live),
             }

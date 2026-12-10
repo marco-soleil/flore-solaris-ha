@@ -22,7 +22,7 @@ Ouvre **Flore Solaris** dans le menu latéral après la première configuration.
 
 ### Personnaliser les mesures
 
-Dans l’éditeur de la carte, clique sur **Ajouter une mesure**. Sélectionne une entité dans la liste par appareil ou recherche-la par son nom. Choisis l’affichage dans une vignette du paysage, en ligne ou en colonne dans le bandeau. La grille **Position** détermine son emplacement. Tu peux ajouter une mesure à une vignette existante ou créer une nouvelle vignette. Les mesures d’une même vignette se déplacent ensemble. Les réglages sont enregistrés avec chaque carte.
+Dans l’éditeur de la carte, clique sur **Ajouter une mesure**. Sélectionne une entité dans la liste par appareil ou recherche-la par son nom. Choisis l’affichage dans une vignette du paysage, en ligne ou en colonne dans le bandeau. La grille **Position** détermine son emplacement. Tu peux ajouter une mesure à une vignette existante ou créer une nouvelle vignette. Les mesures d’une même vignette se déplacent ensemble. Les réglages sont enregistrés avec chaque carte. Dans le même éditeur, tu peux nommer le traqueur et choisir de 1 à 9 panneaux, en portrait ou en paysage.
 
 Si l’IP a été ajoutée pour utiliser les mesures Home Assistant, la carte affiche les mesures que tu sélectionnes. Pour animer le panneau, ouvre **Position du panneau**, choisis les sources d’azimut et d’inclinaison et indique la mécanique.
 
@@ -34,13 +34,15 @@ Le vent, la température, l’humidité, la tension, les fins de course et les �
 
 ### Affichage
 
-Fais glisser la scène pour tourner autour du traqueur. Les boutons **Face panneaux** et **Dos panneaux** alignent la caméra sur sa position. La flèche verte de la boussole indique la direction des panneaux et le point orange indique celle du soleil.
+Fais glisser la scène pour tourner autour du traqueur. L’icône de caméra ouvre les vues **Face** et **Dos** et le réglage de la hauteur. La flèche verte de la boussole indique la direction des panneaux et le point orange indique celle du soleil.
 
 Le ciel et l’éclairage du paysage suivent la hauteur du soleil. La position de la Lune est estimée à partir du lieu configuré dans Home Assistant et de l’heure du navigateur.
 
 Les conditions d’une entité météo de Home Assistant modifient le ciel et donnent la direction du vent. La manche à air reflète la vitesse du vent mesurée par le traqueur ou fournie par la météo HA. Clique sur la vitesse pour changer d’unité. Choisis la source météo du site dans la page Flore Solaris ou dans l’éditeur de la carte.
 
 Dans **Paramètres → Appareils et services → Flore Solaris**, ouvre les options du traqueur pour configurer **Puissance et énergie**. Un Flore Solaris avec JSY affiche par défaut le canal 1 et l’énergie du jour. Tu peux choisir le canal 2, sélectionner tes capteurs Home Assistant (Shelly, micro-onduleur ou autre compteur), ou masquer le bloc. Pour additionner plusieurs valeurs, sélectionne des circuits distincts et des compteurs d’énergie de même période.
+
+Le bandeau reprend le message et la couleur de l’ESP. **Détails du traqueur** affiche les angles, les horaires solaires, les mesures disponibles, le niveau Wi-Fi et l’adresse locale. Un défaut Hall repère les butées de l’axe concerné. Si une alerte concerne le coffret, son voyant s’allume et la caméra se tourne vers lui. Le symbole Wi-Fi se barre si la liaison au traqueur est interrompue.
 
 La scène affiche les mécaniques à axes séparés et à axes combinés de type Eco-Worthy. En cas de perte des données, la carte indique le temps écoulé depuis la dernière position reçue. Le rendu utilise WebGL.
 
