@@ -1,13 +1,13 @@
-import { createSolarScene } from "./scene.js?v=0.1.14";
-import { normalizeStructureColor } from "./geometry.js?v=0.1.14";
-import { entityName, normalizeWeather, resolveWeather, weatherEntities } from "./weather.js?v=0.1.14";
-import { FORECAST_MODES, readWeather } from "./forecast.js?v=0.1.14";
-import { bearingLabel, createWindsock, WIND_UNITS } from "./windsock.js?v=0.1.14";
+import { createSolarScene } from "./scene.js?v=0.1.15";
+import { normalizeStructureColor } from "./geometry.js?v=0.1.15";
+import { entityName, normalizeWeather, resolveWeather, weatherEntities } from "./weather.js?v=0.1.15";
+import { FORECAST_MODES, readWeather } from "./forecast.js?v=0.1.15";
+import { bearingLabel, createWindsock, WIND_UNITS } from "./windsock.js?v=0.1.15";
 import {
   addPositionGrid, CardMeasurements, measurementName, measurementStyles, POSITION_LABELS, positionGridStyles,
-} from "./card-measurements.js?v=0.1.14";
-import { FloreSolarisMeasurementEditor } from "./measurement-editor.js?v=0.1.14";
-import { placeOverlay } from "./overlay-layout.js?v=0.1.14";
+} from "./card-measurements.js?v=0.1.15";
+import { FloreSolarisMeasurementEditor } from "./measurement-editor.js?v=0.1.15";
+import { placeOverlay } from "./overlay-layout.js?v=0.1.15";
 
 const format = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 2 });
 const energyFormat = new Intl.NumberFormat("fr-FR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
@@ -16,7 +16,7 @@ const displayAngle = value => Number.isFinite(value) ? `${format.format(value)}�
 const isTracker = state => state?.attributes?.flore_solaris === true;
 const trackerStates = hass => Object.values(hass?.states ?? {}).filter(isTracker);
 const configuredEntity = hass => Object.values(hass?.states ?? {}).find(isTracker)?.entity_id;
-const CARD_VERSION = "0.1.14";
+const CARD_VERSION = "0.1.15";
 const ANGLE_UNITS = new Set(["", "°", "deg", "degree", "degrees", "rad", "radian", "radians"]);
 const ATMOSPHERE_UNITS = { temperature: "°C", humidity: "%", pressure: "hPa" };
 const DETAIL_UNITS = { voltage: "V", brightness: "", enclosure_temperature: "°C" };
@@ -384,13 +384,16 @@ template.innerHTML = `
   .local-weather:not([hidden]) + .weather-tracker:not(:empty) { border-top: 1px solid var(--line); padding-top: 3px; }
   .instruments .wind-screen, .instruments .compass { box-sizing: border-box; width: 100%; }
   .weather-tracker { flex-wrap: wrap; align-items: center; gap: 2px 9px; }
+  .wind-readings-footer { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+  .wind-readings-footer .wind-direction, .wind-readings-footer .wind-peak {
+    color: var(--primary-text-color); font-size: 11px; margin: 0;
+  }
   .weather-tracker:has(:is(.wind-screen, .atmosphere):not([hidden])) { display: flex; }
   .weather-tracker .wind-screen {
     display: flex; flex-wrap: wrap; align-items: center; gap: 1px 6px; padding: 0;
     background: none; border: 0; color: var(--primary-text-color);
   }
   .weather-tracker .windsock { width: 30px; margin: 0; }
-  .weather-tracker .wind-origin { margin: 0; color: var(--primary-text-color); font-size: 11px; font-weight: 650; }
   .weather-tracker .wind-peak { color: var(--quiet); margin: 0; }
   .weather-reference .atmosphere span, .weather-tracker .atmosphere span { color: var(--primary-text-color); font-size: 11px; }
   .weather-reference .atmosphere svg, .weather-tracker .atmosphere svg, .weather-reference .wind-arrow {
@@ -418,7 +421,6 @@ template.innerHTML = `
     .weather-reference .atmosphere, .weather-tracker .atmosphere { gap: 2px 6px; }
     .weather-reference .atmosphere span, .weather-tracker .atmosphere span { font-size: 10px; }
   }
-  .wind-origin { margin: 3px 0 0; text-align: center; font-size: 9px; color: #d3ded9; }
   .tracker-controls { display: inline-flex; gap: 7px; margin-left: auto; }
   .tracker-details > summary { display: flex; align-items: center; gap: 5px; }
   .tracker-control { border: 0; background: none; color: var(--quiet); font: inherit; cursor: pointer; padding: 4px; }
@@ -528,7 +530,6 @@ template.innerHTML = `
         <span class="compass-legend" aria-hidden="true"><span><b class="pv">▲</b> PV</span><span><b class="sun">●</b> Soleil</span></span>
       </div>
       <section class="wind-screen" aria-label="Météo du traqueur" hidden>
-        <p class="wind-origin">Traqueur</p>
         <div class="wind-display">
           <button type="button" class="wind-unit" title="Changer d’unité de vitesse"></button>
         </div>
@@ -627,6 +628,7 @@ template.innerHTML = `
         </div>
       </section>
       <div class="weather-tracker"></div>
+      <div class="wind-readings-footer" hidden></div>
       <div class="tracker-information" aria-label="Informations du traqueur" hidden></div>
     </div>
     <div class="custom-band" data-band="top" aria-label="Haut du bandeau" hidden></div>
@@ -790,8 +792,11 @@ class FloreSolarisCard extends HTMLElement {
     });
     this._atmosphere = this.shadowRoot.querySelector(".atmosphere");
     this._windScreen = this.shadowRoot.querySelector(".wind-screen");
+    this._windDirection = this._windScreen.querySelector(".wind-direction");
+    this._windPeak = this._windScreen.querySelector(".wind-peak");
     this._sceneInstruments = this.shadowRoot.querySelector(".instruments");
     this._weatherTracker = this.shadowRoot.querySelector(".weather-tracker");
+    this._windReadingsFooter = this.shadowRoot.querySelector(".wind-readings-footer");
     this._weatherReference = this.shadowRoot.querySelector(".weather-reference");
     this._referenceAtmosphere = this._atmosphere.cloneNode(true);
     for (const value of this._referenceAtmosphere.querySelectorAll("[data-field]")) {
@@ -951,6 +956,9 @@ class FloreSolarisCard extends HTMLElement {
   }
 
   _weatherChoice(entity) {
+    if (this._displayOptions?.forecast_source) {
+      return this._displayOptions.forecast_source === "auto" ? "" : this._displayOptions.forecast_source;
+    }
     if (!this._config.weather_picker) return this._config.weather_entity || "";
     if (this._preferenceEntity !== entity || this._weatherPreference === undefined) {
       this._preferenceEntity = entity;
@@ -965,8 +973,7 @@ class FloreSolarisCard extends HTMLElement {
 
   _renderWeather(source, weather, showPicker) {
     const root = this.shadowRoot;
-    root.querySelector(".local-weather").hidden = this._displayOptions?.weather_display === "tracker"
-      || !weather && !showPicker && !this._forecast?.entries.length;
+    root.querySelector(".local-weather").hidden = !weather && !showPicker && !this._forecast?.entries.length;
     const registryEntry = this._hass?.entities?.[source?.entity_id];
     const station = registryEntry?.platform === "meteo_france" ? source?.attributes.friendly_name : "";
     const site = this._hass.config?.location_name;
@@ -976,9 +983,6 @@ class FloreSolarisCard extends HTMLElement {
       .find(value => typeof value === "string" && value.trim());
     const locality = `${place?.trim() || "Météo locale"} :`;
     root.querySelector(".weather-place").textContent = locality;
-    this._windScreen.querySelector(".wind-origin").textContent = this._wind.fromWeather
-      ? (place?.trim() || "Météo locale")
-      : weather || this._windPosition.value === "scene" ? "Traqueur" : locality;
     const condition = root.querySelector(".weather-summary");
     condition.textContent = weather?.label ?? (this._weatherPicker.value === "none" ? "Désactivée" : "Indisponible");
     const summary = root.querySelector(".weather-heading p");
@@ -992,7 +996,7 @@ class FloreSolarisCard extends HTMLElement {
     const { latitude, longitude, time_zone: timeZone } = this._hass.config ?? {};
     const key = JSON.stringify([choice, weather?.entity_id, weather?.attributes.supported_features, latitude, longitude, timeZone, connected]);
     if (this._forecastContext?.key === key) return;
-    this._forecastContext = { key, source: weather, enabled: choice !== "none" && connected };
+    this._forecastContext = { key, source: weather, choice, enabled: choice !== "none" && connected };
     this._forecastRequest = null;
     this._forecast = null;
     this._refreshForecast();
@@ -1002,7 +1006,7 @@ class FloreSolarisCard extends HTMLElement {
     if (!this.isConnected || !this._forecastContext?.enabled) return;
     const mode = this._forecastMode;
     const context = this._forecastContext;
-    const request = readWeather(this._hass, context.source, mode);
+    const request = readWeather(this._hass, context.source, mode, Date.now(), context.choice.startsWith("weather."));
     this._forecastRequest = request;
     let data;
     try { data = await request; }
@@ -1101,8 +1105,8 @@ class FloreSolarisCard extends HTMLElement {
       button.setAttribute("aria-label", `${wind.fromWeather ? "Vent météo" : "Vent du traqueur"} ${value}. Changer d’unité`);
     }
     const peak = this.shadowRoot.querySelector(".wind-peak");
-    peak.hidden = !Number.isFinite(wind.peak);
-    if (!peak.hidden) peak.textContent = `Max ${formatSpeed(wind.peak)}`;
+    peak.hidden = !Number.isFinite(wind.peak) || this._displayOptions?.wind_peak_position === "hide";
+    if (!peak.hidden) peak.textContent = `${wind.peakLabel} ${formatSpeed(wind.peak)}`;
     const external = this._externalWind ?? {};
     const externalSpeed = Number.isFinite(external.speed) ? formatSpeed(external.speed) : "";
     const externalBearing = Number.isFinite(external.bearing) ? bearingLabel(external.bearing) : "";
@@ -1129,11 +1133,27 @@ class FloreSolarisCard extends HTMLElement {
 
   _renderInstruments(attributes, weather) {
     const root = this.shadowRoot;
-    const hasTrackerWind = Number.isFinite(attributes?.wind) && attributes.wind >= 0;
-    const fromWeather = !hasTrackerWind && Number.isFinite(weather?.windKmh);
-    const speed = hasTrackerWind ? attributes.wind : weather?.windKmh;
-    const bearing = fromWeather ? weather?.windBearing : attributes?.wind_bearing;
-    this._wind = { speed, peak: fromWeather ? null : attributes?.wind_peak, fromWeather };
+    const options = this._displayOptions ?? {};
+    const speedFromWeather = options.wind_source === "weather";
+    const bearingFromWeather = (options.wind_bearing_source || options.wind_source) === "weather";
+    const peakFromWeather = (options.wind_peak_source || options.wind_source) === "weather";
+    const windSpeed = speedFromWeather ? weather?.windKmh : attributes?.wind;
+    const speed = Number.isFinite(windSpeed) && windSpeed >= 0 ? windSpeed : 0;
+    const bearing = bearingFromWeather ? weather?.windBearing : attributes?.wind_bearing;
+    const peak = peakFromWeather ? this._forecast?.gustPeakKmh : attributes?.wind_peak;
+    this._wind = {
+      speed, peak, peakLabel: peakFromWeather ? "Rafale prévue" : "Max",
+      fromWeather: speedFromWeather,
+    };
+    const direction = this._windDirection;
+    const peakNode = this._windPeak;
+    for (const [node, position] of [
+      [direction, options.wind_bearing_position], [peakNode, options.wind_peak_position],
+    ]) {
+      const parent = position === "footer" ? this._windReadingsFooter : this._windScreen;
+      if (node.parentElement !== parent) parent.append(node);
+    }
+    this._windReadingsFooter.hidden = true;
     const inLandscape = (this._displayOptions?.wind_position || this._windPosition.value) === "scene";
     const weatherWithWind = (this._displayOptions?.weather_position || this._weatherPosition.value) === "wind";
     const atmosphereParent = weatherWithWind ? this._windScreen : this._weatherTracker;
@@ -1143,8 +1163,8 @@ class FloreSolarisCard extends HTMLElement {
       if (inLandscape) windParent.append(this._windScreen);
       else windParent.prepend(this._windScreen);
     }
-    const hasLocalAtmosphere = this._displayOptions?.weather_display === "tracker"
-      && this._renderAtmosphere(this._atmosphere, attributes);
+    const atmosphere = options.weather_display === "weather" ? weather : attributes;
+    const hasLocalAtmosphere = this._renderAtmosphere(this._atmosphere, atmosphere);
     if (!hasLocalAtmosphere) this._atmosphere.hidden = true;
     this._windScreen.hidden = !(Number.isFinite(speed) || Number.isFinite(bearing)
       || Number.isFinite(this._wind.peak) || (weatherWithWind && hasLocalAtmosphere));
@@ -1152,12 +1172,12 @@ class FloreSolarisCard extends HTMLElement {
     root.querySelector(".wind-display").hidden = !Number.isFinite(speed);
     this._windsockCanvas.hidden = !Number.isFinite(speed);
     this._windsock?.setSpeed(Number.isFinite(speed) ? speed : null);
-    this._windScreen.querySelector(".wind-direction").hidden = !Number.isFinite(bearing);
+    direction.hidden = !Number.isFinite(bearing) || options.wind_bearing_position === "hide";
     if (Number.isFinite(bearing)) {
-      this._windScreen.querySelector(".wind-bearing").textContent = bearingLabel(bearing);
-      this._windScreen.querySelector(".wind-arrow").style.transform = `rotate(${bearing}deg)`;
+      direction.querySelector(".wind-bearing").textContent = bearingLabel(bearing);
+      direction.querySelector(".wind-arrow").style.transform = `rotate(${bearing}deg)`;
     }
-    this._externalWind = fromWeather ? {} : { speed: weather?.windKmh, bearing: weather?.windBearing };
+    this._externalWind = {};
     const referenceWind = this._weatherReference.querySelector(".wind-direction");
     const referenceArrow = referenceWind.querySelector(".wind-arrow");
     referenceWind.hidden = true;
@@ -1167,6 +1187,7 @@ class FloreSolarisCard extends HTMLElement {
     this._referenceAtmosphere.hidden = true;
     this._weatherReference.hidden = referenceWind.hidden && !hasReferenceAtmosphere;
     this._renderWindValues();
+    this._windReadingsFooter.hidden = ![...this._windReadingsFooter.children].some(node => !node.hidden);
 
     this._renderProduction(attributes?.energy);
   }
@@ -1418,7 +1439,7 @@ class FloreSolarisCard extends HTMLElement {
     const choice = this._weatherChoice(entity);
     const source = resolveWeather(this._hass, choice, sources);
     this._syncForecast(choice, source, connected);
-    const showPicker = this._config.weather_picker && (sources.length > 1 || (sources.length > 0 && Boolean(choice)));
+    const showPicker = !this._displayOptions.forecast_source && this._config.weather_picker && (sources.length > 1 || (sources.length > 0 && Boolean(choice)));
     this._weatherPicker.hidden = !showPicker;
     if (showPicker) updateOptions(this._weatherPicker, weatherOptions(sources, choice), choice);
     const poseChanged = force || !this._hasRendered || state !== this._previousState

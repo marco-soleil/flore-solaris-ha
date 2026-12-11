@@ -352,11 +352,25 @@ class FloreSolarisOptionsFlow(config_entries.OptionsFlowWithReload):
         options = self.config_entry.options
         errors: dict[str, str] = {}
         if user_input is not None:
-            user_input = {**user_input, **user_input.get("second_circuit", {}), **user_input.get("display", {}), **user_input.get("environment", {})}
-            selected = {CONF_ENERGY_SOURCE: user_input[CONF_ENERGY_SOURCE]}
-            for field in ("wind_source", "weather_display", "wind_position", "weather_position", "auto_switch", "safety_switch"):
+            user_input = {**user_input, **user_input.get("second_circuit", {}), **user_input.get("display", {}), **user_input.get("environment", {}),
+                          **user_input.get("forecast", {}), **user_input.get("wind", {}),
+                          **user_input.get("weather_readings", {}), **user_input.get("commands", {})}
+            environment_fields = (
+                "forecast_source", "wind_source", "wind_bearing_source", "wind_peak_source",
+                "weather_display", "wind_position", "wind_bearing_position", "wind_peak_position",
+                "weather_position", "auto_switch", "safety_switch",
+            )
+            selected = {
+                CONF_ENERGY_SOURCE: user_input[CONF_ENERGY_SOURCE],
+                **{field: options[field] for field in environment_fields if field in options},
+            }
+            for field in environment_fields:
                 if field in user_input:
                     selected[field] = user_input[field]
+            if "commands" in user_input:
+                for field in ("auto_switch", "safety_switch"):
+                    if field not in user_input["commands"]:
+                        selected.pop(field, None)
             for field in (CONF_PEAK_POWER, CONF_PEAK_POWER_2):
                 if field in user_input:
                     selected[field] = user_input[field]
@@ -395,7 +409,9 @@ class FloreSolarisOptionsFlow(config_entries.OptionsFlowWithReload):
             suggested.update({field: options[field] for field in (
                 CONF_PEAK_POWER, CONF_PEAK_POWER_2, CONF_ENERGY_NAME, CONF_ENERGY_NAME_2,
                 CONF_PRODUCTION_LAYOUT, CONF_TOTAL_NAME,
-                "wind_source", "weather_display", "wind_position", "weather_position", "auto_switch", "safety_switch",
+                "forecast_source", "wind_source", "wind_bearing_source", "wind_peak_source",
+                "weather_display", "wind_position", "wind_bearing_position", "wind_peak_position",
+                "weather_position", "auto_switch", "safety_switch",
             ) if field in options})
 
         mode = ["auto", "jsy_2", "jsy_both", "entities", "none"]
@@ -414,19 +430,54 @@ class FloreSolarisOptionsFlow(config_entries.OptionsFlowWithReload):
             }),
             probatio.Optional(CONF_TOTAL_NAME): TextSelector(),
         })
-        environment = probatio.Schema({
-            probatio.Required("wind_source", default="tracker"): SelectSelector({
-                "options": ["tracker", "weather"], "translation_key": "wind_source",
+        weather_entities = sorted(
+            state for state in self.hass.states.async_entity_ids() if state.startswith("weather.")
+        )
+        selected_forecast = suggested.get("forecast_source")
+        if selected_forecast and selected_forecast.startswith("weather.") and selected_forecast not in weather_entities:
+            weather_entities.append(selected_forecast)
+        forecast_options = [
+            {"value": "auto", "label": "Automatique"},
+            {"value": "open-meteo", "label": "Open-Meteo"},
+            *({"value": entity_id, "label": self.hass.states.get(entity_id).name if self.hass.states.get(entity_id) else entity_id}
+              for entity_id in weather_entities),
+        ]
+        source_options = ["tracker", "weather"]
+        detail_positions = ["with_wind", "footer", "hide"]
+        forecast = probatio.Schema({
+            probatio.Required("forecast_source", default="auto"): SelectSelector({
+                "options": forecast_options, "mode": "dropdown",
             }),
-            probatio.Required("weather_display", default="weather"): SelectSelector({
-                "options": ["weather", "tracker"], "translation_key": "weather_display",
+        })
+        wind = probatio.Schema({
+            probatio.Required("wind_source", default="tracker"): SelectSelector({
+                "options": source_options, "translation_key": "wind_source", "mode": "dropdown",
             }),
             probatio.Required("wind_position", default="footer"): SelectSelector({
-                "options": ["scene", "footer"], "translation_key": "wind_position",
+                "options": ["scene", "footer"], "translation_key": "wind_position", "mode": "dropdown",
+            }),
+            probatio.Required("wind_bearing_source", default="tracker"): SelectSelector({
+                "options": source_options, "translation_key": "wind_bearing_source", "mode": "dropdown",
+            }),
+            probatio.Required("wind_bearing_position", default="with_wind"): SelectSelector({
+                "options": detail_positions, "translation_key": "wind_bearing_position", "mode": "dropdown",
+            }),
+            probatio.Required("wind_peak_source", default="tracker"): SelectSelector({
+                "options": source_options, "translation_key": "wind_peak_source", "mode": "dropdown",
+            }),
+            probatio.Required("wind_peak_position", default="with_wind"): SelectSelector({
+                "options": detail_positions, "translation_key": "wind_peak_position", "mode": "dropdown",
+            }),
+        })
+        weather_readings = probatio.Schema({
+            probatio.Required("weather_display", default="tracker"): SelectSelector({
+                "options": ["weather", "tracker"], "translation_key": "weather_display", "mode": "dropdown",
             }),
             probatio.Required("weather_position", default="summary"): SelectSelector({
-                "options": ["wind", "summary"], "translation_key": "weather_position",
+                "options": ["wind", "summary"], "translation_key": "weather_position", "mode": "dropdown",
             }),
+        })
+        commands = probatio.Schema({
             probatio.Optional("auto_switch"): SWITCH_ENTITY,
             probatio.Optional("safety_switch"): SWITCH_ENTITY,
         })
@@ -441,8 +492,17 @@ class FloreSolarisOptionsFlow(config_entries.OptionsFlowWithReload):
             probatio.Optional("second_circuit"): section(
                 self.add_suggested_values_to_schema(second, suggested), {"collapsed": True}
             ),
-            probatio.Optional("environment"): section(
-                self.add_suggested_values_to_schema(environment, suggested), {"collapsed": True}
+            probatio.Optional("forecast"): section(
+                self.add_suggested_values_to_schema(forecast, suggested), {"collapsed": True}
+            ),
+            probatio.Optional("wind"): section(
+                self.add_suggested_values_to_schema(wind, suggested), {"collapsed": True}
+            ),
+            probatio.Optional("weather_readings"): section(
+                self.add_suggested_values_to_schema(weather_readings, suggested), {"collapsed": True}
+            ),
+            probatio.Optional("commands"): section(
+                self.add_suggested_values_to_schema(commands, suggested), {"collapsed": True}
             ),
             probatio.Optional("display"): section(
                 self.add_suggested_values_to_schema(display, suggested), {"collapsed": True}

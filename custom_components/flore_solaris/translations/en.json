@@ -38,25 +38,51 @@
     "wind_source": {
       "options": {
         "tracker": "Tracker",
-        "weather": "Local weather"
+        "weather": "Selected weather"
       }
     },
     "weather_display": {
       "options": {
-        "weather": "Local weather",
+        "weather": "Selected weather",
         "tracker": "Tracker"
       }
     },
     "wind_position": {
       "options": {
-        "scene": "Scene",
+        "scene": "Scene · wind card",
         "footer": "Footer"
       }
     },
     "weather_position": {
       "options": {
-        "wind": "With wind",
-        "summary": "Footer"
+        "wind": "With windsock",
+        "summary": "Below forecast"
+      }
+    },
+    "wind_bearing_source": {
+      "options": {
+        "tracker": "Tracker",
+        "weather": "Selected weather"
+      }
+    },
+    "wind_peak_source": {
+      "options": {
+        "tracker": "Tracker · measured maximum",
+        "weather": "Weather · forecast gust"
+      }
+    },
+    "wind_bearing_position": {
+      "options": {
+        "with_wind": "With windsock",
+        "footer": "Footer",
+        "hide": "Hide"
+      }
+    },
+    "wind_peak_position": {
+      "options": {
+        "with_wind": "With windsock",
+        "footer": "Footer",
+        "hide": "Hide"
       }
     }
   },
@@ -185,7 +211,7 @@
   "options": {
     "step": {
       "init": {
-        "title": "Power and energy",
+        "title": "Configure Flore Solaris",
         "description": "Choose the source and enter the peak power to set the gauge scale. Automatic mode uses JSY channel 1 when available. Home Assistant meters are measured since sunrise.",
         "data": {
           "energy_source": "Reading source",
@@ -213,13 +239,33 @@
               "production_total_name": "Total name (Home Assistant sensors)"
             }
           },
-          "environment": {
-            "name": "Environment and controls",
+          "forecast": {
+            "name": "Weather forecasts",
             "data": {
-              "wind_source": "Wind source",
-              "weather_display": "Displayed weather",
-              "wind_position": "Wind placement",
-              "weather_position": "Tracker measurements placement",
+              "forecast_source": "Weather forecast source"
+            }
+          },
+          "wind": {
+            "name": "Wind",
+            "data": {
+              "wind_source": "Wind speed source",
+              "wind_position": "Wind speed placement",
+              "wind_bearing_source": "Wind direction source",
+              "wind_bearing_position": "Wind direction placement",
+              "wind_peak_source": "Daily maximum source",
+              "wind_peak_position": "Daily maximum placement"
+            }
+          },
+          "weather_readings": {
+            "name": "Temperature, humidity and pressure",
+            "data": {
+              "weather_display": "Temperature, humidity and pressure source",
+              "weather_position": "Measurements placement"
+            }
+          },
+          "commands": {
+            "name": "Controls",
+            "data": {
               "auto_switch": "Automatic mode switch",
               "safety_switch": "Safety position switch"
             }

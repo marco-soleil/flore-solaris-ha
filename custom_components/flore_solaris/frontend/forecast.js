@@ -1,4 +1,4 @@
-import { weatherCondition } from "./weather.js?v=0.1.12";
+import { SPEED_TO_KMH, weatherCondition } from "./weather.js?v=0.1.15";
 
 export const FORECAST_MODES = {
   hourly: "6 prochaines heures",
@@ -75,6 +75,7 @@ function fromHomeAssistant(hass, source, mode) {
       entries: forecast.map(item => ({
         time: Date.parse(item.datetime), condition: item.condition,
         high: item.temperature, low: item.templow, isDay: item.is_daytime,
+        windGust: item.wind_gust_speed,
       })),
       fahrenheit: attributes.temperature_unit === "°F",
     };
@@ -89,7 +90,7 @@ function openMeteoData(config) {
     const params = new URLSearchParams({
       latitude: coords[0], longitude: coords[1], timeformat: "unixtime", timezone: "auto", forecast_days: "8",
       current: "temperature_2m,relative_humidity_2m,weather_code,cloud_cover,surface_pressure,wind_speed_10m,wind_direction_10m,is_day",
-      hourly: "temperature_2m,weather_code,is_day", daily: "weather_code,temperature_2m_max,temperature_2m_min",
+      hourly: "temperature_2m,weather_code,is_day", daily: "weather_code,temperature_2m_max,temperature_2m_min,wind_gusts_10m_max",
     });
     const response = await fetch(`https://api.open-meteo.com/v1/forecast?${params}`, { signal: AbortSignal.timeout(8000) });
     if (!response.ok) return null;
@@ -173,19 +174,30 @@ function openMeteoCurrent(current) {
   };
 }
 
-export async function readWeather(hass, source, mode, now = Date.now()) {
+export async function readWeather(hass, source, mode, now = Date.now(), strict = false) {
   const timeZone = hass.config?.time_zone;
   const clock = localClock(timeZone);
   const native = source && await fromHomeAssistant(hass, source, mode);
   const nativeEntries = native ? displayForecast(native.entries, mode, clock, now, native.fahrenheit, hass) : [];
-  if (nativeEntries.length === 6) return { entries: nativeEntries };
+  const daily = source && (mode === "daily" ? native : await fromHomeAssistant(hass, source, "daily"));
+  const today = clock.date.format(now);
+  const todaysGust = daily?.entries.find(entry => clock.date.format(entry.time) === today)?.windGust;
+  const speedUnit = source?.attributes.wind_speed_unit;
+  const nativePeak = Number.isFinite(todaysGust) && SPEED_TO_KMH[speedUnit]
+    ? todaysGust * SPEED_TO_KMH[speedUnit] : null;
+  if (strict) return { entries: nativeEntries, gustPeakKmh: nativePeak };
+  if (nativeEntries.length === 6) return { entries: nativeEntries, gustPeakKmh: nativePeak };
 
   const model = await openMeteoData(hass.config);
-  if (!model) return { entries: nativeEntries };
+  if (!model) return { entries: nativeEntries, gustPeakKmh: nativePeak };
   const modelClock = timeZone ? clock : localClock(model.timezone);
   const entries = displayForecast(openMeteoForecast(model, mode, modelClock), mode, modelClock, now, false, hass);
+  const index = model.daily.time.findIndex(time => modelClock.date.format(time * 1000) === modelClock.date.format(now));
+  const modelPeak = index >= 0 ? model.daily.wind_gusts_10m_max?.[index] : null;
+  const useModel = entries.length >= nativeEntries.length;
   return {
-    entries: entries.length >= nativeEntries.length ? entries : nativeEntries,
+    entries: useModel ? entries : nativeEntries,
+    gustPeakKmh: useModel && Number.isFinite(modelPeak) ? modelPeak : nativePeak,
     fallback: openMeteoCurrent(model.current),
     openMeteo: true,
   };

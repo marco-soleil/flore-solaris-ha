@@ -16,7 +16,7 @@ const CONDITIONS = {
   "windy-variant": { label: "Venteux et nuageux", clouds: 0.74 },
 };
 
-const SPEED_TO_KMH = { "km/h": 1, "m/s": 3.6, mph: 1.609344, "mi/h": 1.609344, kn: 1.852, kt: 1.852, "ft/s": 1.09728 };
+export const SPEED_TO_KMH = { "km/h": 1, "m/s": 3.6, mph: 1.609344, "mi/h": 1.609344, kn: 1.852, kt: 1.852, "ft/s": 1.09728 };
 const BEARINGS = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"];
 
 export const weatherCondition = state => Object.hasOwn(CONDITIONS, state) ? CONDITIONS[state] : null;

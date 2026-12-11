@@ -19,7 +19,7 @@ Une carte 3D pour suivre un traqueur solaire Flore Solaris ou un modèle déjà 
 
 ## Configuration
 
-Dans **Configurer Flore Solaris**, choisis les sources du vent et de la météo, la position des cartouches et les interrupteurs MQTT **ModeAuto** et **Pos_Securite** du traqueur. Les commandes apparaissent à droite de « Détails du traqueur » lorsque ces interrupteurs sont sélectionnés.
+Dans **Configurer Flore Solaris**, choisis la source des prévisions, puis séparément la source et l’emplacement de la vitesse, de la direction et du maximum du vent. La rafale prévue par la météo est distinguée du maximum mesuré par le traqueur. Choisis aussi la source de température, humidité et pression et les interrupteurs MQTT **ModeAuto** et **Pos_Securite** du traqueur. Les commandes apparaissent à droite de « Détails du traqueur » lorsque ces interrupteurs sont sélectionnés.
 
 
 1. Configure l’intégration. Sélectionne une adresse IP proposée ou saisis l’adresse du traqueur. Renseigne le mot de passe web d’un Flore Solaris si son interface est protégée. Pour une autre adresse, choisis **Continuer avec les mesures Home Assistant** si cette option est proposée.

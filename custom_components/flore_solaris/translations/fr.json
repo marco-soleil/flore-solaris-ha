@@ -38,25 +38,51 @@
     "wind_source": {
       "options": {
         "tracker": "Traqueur",
-        "weather": "Météo locale"
+        "weather": "Météo sélectionnée"
       }
     },
     "weather_display": {
       "options": {
-        "weather": "Météo locale",
+        "weather": "Météo sélectionnée",
         "tracker": "Traqueur"
       }
     },
     "wind_position": {
       "options": {
-        "scene": "Paysage",
+        "scene": "Paysage · cartouche vent",
         "footer": "Bandeau inférieur"
       }
     },
     "weather_position": {
       "options": {
-        "wind": "Avec le vent",
-        "summary": "Bandeau inférieur"
+        "wind": "Avec la manche à air",
+        "summary": "Sous les prévisions"
+      }
+    },
+    "wind_bearing_source": {
+      "options": {
+        "tracker": "Traqueur",
+        "weather": "Météo sélectionnée"
+      }
+    },
+    "wind_peak_source": {
+      "options": {
+        "tracker": "Traqueur · maximum mesuré",
+        "weather": "Météo · rafale prévue"
+      }
+    },
+    "wind_bearing_position": {
+      "options": {
+        "with_wind": "Avec la manche à air",
+        "footer": "Bandeau inférieur",
+        "hide": "Masquer"
+      }
+    },
+    "wind_peak_position": {
+      "options": {
+        "with_wind": "Avec la manche à air",
+        "footer": "Bandeau inférieur",
+        "hide": "Masquer"
       }
     }
   },
@@ -185,7 +211,7 @@
   "options": {
     "step": {
       "init": {
-        "title": "Puissance et énergie",
+        "title": "Configurer Flore Solaris",
         "description": "Choisis la source et saisis la puissance crête pour régler l’échelle. Le mode automatique utilise le canal 1 du JSY lorsqu’il est disponible. Les compteurs Home Assistant sont lus depuis le lever du soleil.",
         "data": {
           "energy_source": "Source des mesures",
@@ -213,15 +239,35 @@
               "production_total_name": "Nom du total (capteurs HA)"
             }
           },
-          "environment": {
-            "name": "Environnement et commandes",
+          "forecast": {
+            "name": "Prévisions météo",
             "data": {
-              "wind_source": "Source du vent",
-              "weather_display": "Météo affichée",
-              "wind_position": "Emplacement du vent",
-              "weather_position": "Emplacement des mesures du traqueur",
-              "auto_switch": "Interrupteur mode automatique",
-              "safety_switch": "Interrupteur position de sécurité"
+              "forecast_source": "Source des prévisions météo"
+            }
+          },
+          "wind": {
+            "name": "Vent",
+            "data": {
+              "wind_source": "Source de la vitesse du vent",
+              "wind_position": "Emplacement de la vitesse du vent",
+              "wind_bearing_source": "Source de la direction du vent",
+              "wind_bearing_position": "Emplacement de la direction du vent",
+              "wind_peak_source": "Source du maximum du jour",
+              "wind_peak_position": "Emplacement du maximum du jour"
+            }
+          },
+          "weather_readings": {
+            "name": "Température, humidité et pression",
+            "data": {
+              "weather_display": "Source des mesures de température, humidité et pression",
+              "weather_position": "Emplacement de ces mesures"
+            }
+          },
+          "commands": {
+            "name": "Commandes",
+            "data": {
+              "auto_switch": "Interrupteur « Mode automatique »",
+              "safety_switch": "Interrupteur « Position de sécurité »"
             }
           }
         }
