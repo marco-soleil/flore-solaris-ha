@@ -45,19 +45,17 @@ export function createWindsock(canvas) {
   const ctx = canvas.getContext("2d");
   if (!ctx) return null;
   const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
-  let speed = null, displayed = 0, frame = 0, lastTime = 0, visible = true;
+  let speed = null, displayed = 0, frame = 0, lastTime = null, phase = 0, visible = true;
 
   function draw(time) {
     frame = 0;
-    if (speed === null || !visible) return;
-    const elapsed = lastTime ? time - lastTime : 34;
-    if (elapsed < 32) {
-      frame = requestAnimationFrame(draw);
-      return;
-    }
+    if (speed === null || !visible || document.hidden) return;
+    const elapsed = lastTime === null ? 0 : time - lastTime;
     lastTime = time;
     displayed = reducedMotion.matches ? speed : displayed + (speed - displayed) * (1 - Math.exp(-elapsed / 210));
-    const stations = bandStations(displayed / 1.852, time, !reducedMotion.matches);
+    if (Math.abs(displayed - speed) < .02) displayed = speed;
+    if (!reducedMotion.matches) phase = (phase + elapsed) % (182 * 2 * Math.PI);
+    const stations = bandStations(displayed / 1.852, phase, !reducedMotion.matches);
 
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.strokeStyle = "#98aaa7";
@@ -93,29 +91,38 @@ export function createWindsock(canvas) {
     ctx.strokeStyle = "#fad9bf";
     ctx.lineWidth = 1.6;
     ctx.stroke();
-    if (!reducedMotion.matches && (speed > 0 || displayed > .05)) frame = requestAnimationFrame(draw);
+    if (!reducedMotion.matches && (speed > 0 || displayed > 0)) schedule();
+    else lastTime = null;
   }
 
   function schedule() {
-    if (!frame && speed !== null && visible) frame = requestAnimationFrame(draw);
+    if (!frame && speed !== null && visible && !document.hidden) frame = requestAnimationFrame(draw);
+  }
+
+  function onVisibilityChange() {
+    lastTime = null;
+    schedule();
   }
 
   const observer = new IntersectionObserver(([entry]) => {
     visible = entry.isIntersecting;
-    schedule();
+    onVisibilityChange();
   });
   observer.observe(canvas);
+  document.addEventListener("visibilitychange", onVisibilityChange);
   reducedMotion.addEventListener("change", schedule);
   return {
     setSpeed(value) {
       if (value === speed) return;
       if (speed === null) displayed = value ?? 0;
       speed = value;
+      if (value === null) lastTime = null;
       schedule();
     },
     dispose() {
       cancelAnimationFrame(frame);
       observer.disconnect();
+      document.removeEventListener("visibilitychange", onVisibilityChange);
       reducedMotion.removeEventListener("change", schedule);
     },
   };

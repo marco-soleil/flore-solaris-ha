@@ -1,19 +1,19 @@
-import { createSolarScene } from "./scene.js?v=0.1.10";
-import { normalizeStructureColor } from "./geometry.js?v=0.1.10";
-import { entityName, normalizeWeather, resolveWeather, weatherEntities } from "./weather.js?v=0.1.10";
-import { FORECAST_MODES, readWeather } from "./forecast.js?v=0.1.10";
-import { bearingLabel, createWindsock, WIND_UNITS } from "./windsock.js";
+import { createSolarScene } from "./scene.js?v=0.1.11";
+import { normalizeStructureColor } from "./geometry.js?v=0.1.11";
+import { entityName, normalizeWeather, resolveWeather, weatherEntities } from "./weather.js?v=0.1.11";
+import { FORECAST_MODES, readWeather } from "./forecast.js?v=0.1.11";
+import { bearingLabel, createWindsock, WIND_UNITS } from "./windsock.js?v=0.1.11";
 import { CardMeasurements, measurementName, measurementStyles } from "./card-measurements.js";
 import { FloreSolarisMeasurementEditor } from "./measurement-editor.js";
 
 const format = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 2 });
-const energyFormat = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 3 });
-const windFormat = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 0 });
+const energyFormat = new Intl.NumberFormat("fr-FR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const integerFormat = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 0 });
 const displayAngle = value => Number.isFinite(value) ? `${format.format(value)}°` : "—";
 const isTracker = state => state?.attributes?.flore_solaris === true;
 const trackerStates = hass => Object.values(hass?.states ?? {}).filter(isTracker);
 const configuredEntity = hass => Object.values(hass?.states ?? {}).find(isTracker)?.entity_id;
-const CARD_VERSION = "0.1.10";
+const CARD_VERSION = "0.1.11";
 const ANGLE_UNITS = new Set(["", "°", "deg", "degree", "degrees", "rad", "radian", "radians"]);
 const ATMOSPHERE_UNITS = { temperature: "°C", humidity: "%", pressure: "hPa" };
 const DETAIL_UNITS = { voltage: "V", brightness: "", enclosure_temperature: "°C" };
@@ -148,7 +148,7 @@ template.innerHTML = `
   .local-weather { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 10px; }
   .weather-heading p { margin: 0; color: var(--quiet); font-size: 13px; }
   .weather-heading strong { color: var(--primary-text-color); }
-  .weather-picker { min-height: 36px; max-width: 100%; padding: 4px 8px; border: 1px solid var(--line);
+  .weather-picker, .tracker-weather-position select { min-height: 36px; max-width: 100%; padding: 4px 8px; border: 1px solid var(--line);
     border-radius: 6px; background: var(--surface); color: inherit; font: inherit; font-size: 12px; }
   .fallback { margin: 14px; color: var(--quiet); }
   ${measurementStyles}
@@ -190,6 +190,8 @@ template.innerHTML = `
   .power-gauge { position: relative; }
   .power-gauge[data-unscaled] .power-value { position: static; display: block; }
   .power-gauge svg { width: 100%; height: auto; display: block; }
+  .gauge-needle { transform-origin: 60px 58px; transition: transform 320ms ease-out; }
+  @media (prefers-reduced-motion: reduce) { .gauge-needle { transition: none; } }
   .power-gauge .power-value {
     position: absolute; inset: auto 0 0; font-size: clamp(10px, 2.45cqi, 14px);
     line-height: 1.15; font-weight: 650; color: #eff7f0; white-space: nowrap;
@@ -296,7 +298,7 @@ template.innerHTML = `
   .windsock { width: min(45px, 100%); margin: auto; }
   .wind-direction, .wind-peak { justify-content: center; text-align: center; font-size: 9px; white-space: normal; }
   .wind-peak { white-space: nowrap; }
-  .atmosphere { margin: 3px 0 0; padding-top: 3px; border-top: 1px solid #a9c5cc36; }
+  .wind-screen .atmosphere { margin: 3px 0 0; padding-top: 3px; border-top: 1px solid #a9c5cc36; }
   .atmosphere div { display: flex; align-items: center; gap: 3px; }
   .atmosphere svg { flex: 0 0 11px; height: 12px; color: #a9dec9; }
   .atmosphere span { color: #e7f2ee; line-height: 1.4; font-size: 10px; white-space: nowrap; font-variant-numeric: tabular-nums; }
@@ -368,8 +370,16 @@ template.innerHTML = `
   }
   .tracker-info .info-level { flex: none; white-space: nowrap; color: light-dark(#1a2724, var(--diagnostic-color)); }
   .tracker-info .info-level:empty { display: none; }
-  .weather-heading { display: grid; grid-template-columns: fit-content(45%) auto; justify-content: start; gap: 4px 5px; }
+  .weather-heading { display: grid; grid-template-columns: minmax(0, auto) auto; justify-content: start; gap: 4px 5px; }
+  .weather-heading:has(.weather-forecast:not([hidden])) { grid-template-columns: fit-content(45%) auto; }
+  .weather-current { display: flex; align-items: center; gap: 5px; min-width: 0; }
   .weather-heading p { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: inherit; }
+  .weather-inline:empty, .weather-readings:empty { display: none; }
+  .weather-inline { min-width: 0; }
+  .weather-readings:not(:empty) { margin-top: 3px; }
+  .local-weather .atmosphere { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; }
+  .local-weather .atmosphere span { color: var(--primary-text-color); font-size: 11px; }
+  .local-weather .atmosphere svg { color: light-dark(#347258, #a9dec9); }
   .weather-heading .weather-picker { grid-column: 1 / -1; }
   .weather-forecast {
     display: grid; grid-template-columns: repeat(6, clamp(27px, 9cqi, 46px)); gap: 1px; min-height: 44px;
@@ -385,6 +395,8 @@ template.innerHTML = `
   .forecast-empty { grid-column: 1 / -1; align-self: center; color: var(--quiet); font-size: 10px; }
   @container (max-width: 550px) {
     .weather-heading p { font-size: clamp(9px, 3cqi, 12px); }
+    .weather-inline .atmosphere { gap: 2px 6px; }
+    .weather-inline .atmosphere span { font-size: 10px; }
   }
   .wind-origin { margin: 3px 0 0; text-align: center; font-size: 9px; color: #d3ded9; }
   .tracker-details { border-top: 1px solid var(--line); }
@@ -404,6 +416,7 @@ template.innerHTML = `
   .overlay-settings legend { padding: 0; font-size: 12px; font-weight: 650; }
   .overlay-settings label { display: inline-flex; align-items: center; gap: 4px; min-height: 32px; font-size: 12px; }
   .overlay-settings input { margin: 0; accent-color: #bce3d3; }
+  .tracker-weather-position { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 12px; }
   .detail-values {
     display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px 12px;
     margin: 0 0 6px; font-size: 12px;
@@ -493,7 +506,7 @@ template.innerHTML = `
         </div>
         <div class="wind-peak" hidden></div>
         <p class="wind-origin" hidden>Météo HA</p>
-        <div class="atmosphere" hidden>
+        <div class="atmosphere" role="group" aria-label="Mesures météo" hidden>
           <div data-optional="temperature" hidden>
             <svg viewBox="0 0 16 16" role="img" aria-label="Température" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
               <path d="M6 9.5V3a2 2 0 0 1 4 0v6.5a3 3 0 1 1-4 0Z M8 6v6"/>
@@ -569,10 +582,14 @@ template.innerHTML = `
       </dl>
       <section class="local-weather" aria-label="Météo locale" hidden>
         <div class="weather-heading">
-          <p><strong class="weather-place">Météo locale :</strong> <span class="weather-summary"></span></p>
+          <div class="weather-current">
+            <p><strong class="weather-place">Météo locale :</strong> <span class="weather-summary"></span></p>
+            <div class="weather-inline"></div>
+          </div>
           <button type="button" class="weather-forecast" hidden></button>
           <select class="weather-picker" aria-label="Source météo" hidden></select>
         </div>
+        <div class="weather-readings"></div>
       </section>
       <div class="tracker-information" aria-label="Informations du traqueur" hidden></div>
     </div>
@@ -629,6 +646,12 @@ template.innerHTML = `
         <label><input type="checkbox" data-overlay="production" checked> Production</label>
         <label><input type="checkbox" data-overlay="solar-times" checked> Horaires solaires</label>
       </fieldset>
+      <label class="tracker-weather-position">Mesures météo du traqueur
+        <select>
+          <option value="summary">Dans le bandeau météo</option>
+          <option value="wind">Dans le cartouche du vent</option>
+        </select>
+      </label>
       <div class="tracker-identification">
         <span><strong>Flore Solaris</strong> · Carte HA ${CARD_VERSION}</span>
         <span data-optional="mode" hidden>Mode <strong data-field="mode"></strong></span>
@@ -689,6 +712,13 @@ class FloreSolarisCard extends HTMLElement {
       try {
         localStorage.setItem(`flore-solaris:weather:${this._preferenceEntity ?? ""}`, this._weatherPreference);
       } catch { /* The active selection still works without browser storage. */ }
+      this._render(true);
+    });
+    this._atmosphere = this.shadowRoot.querySelector(".atmosphere");
+    this._weatherPosition = this.shadowRoot.querySelector(".tracker-weather-position select");
+    this._weatherPosition.addEventListener("change", () => {
+      try { localStorage.setItem(`flore-solaris:weather-position:${this._overlayEntity}`, this._weatherPosition.value); }
+      catch { /* The active selection still works without browser storage. */ }
       this._render(true);
     });
     this._forecastStrip = this.shadowRoot.querySelector(".weather-forecast");
@@ -819,18 +849,23 @@ class FloreSolarisCard extends HTMLElement {
 
   _renderWeather(source, weather, showPicker) {
     const root = this.shadowRoot;
-    root.querySelector(".local-weather").hidden = !weather && !showPicker && !this._forecast?.entries.length;
+    const inline = !this._atmosphere.hidden && this._atmosphere.parentElement.classList.contains("weather-inline");
+    root.querySelector(".local-weather").hidden = !weather && !inline && !showPicker && !this._forecast?.entries.length;
     const registryEntry = this._hass?.entities?.[source?.entity_id];
     const station = registryEntry?.platform === "meteo_france" ? source?.attributes.friendly_name : "";
-    const place = [source?.attributes.location_name, source?.attributes.city, station]
+    const site = this._hass.config?.location_name;
+    const place = [source?.attributes.location_name, source?.attributes.city, station,
+      typeof site === "string" && !/^(?:home|maison|domicile|home assistant)$/iu.test(site.trim()) ? site : "",
+    ]
       .find(value => typeof value === "string" && value.trim());
     root.querySelector(".weather-place").textContent = `${place?.trim() || "Météo locale"} :`;
-    root.querySelector(".weather-summary").textContent = weather?.label
-      ?? (this._weatherPicker.value === "none" ? "Désactivée" : "Indisponible");
+    const condition = root.querySelector(".weather-summary");
+    condition.hidden = inline;
+    condition.textContent = weather?.label ?? (this._weatherPicker.value === "none" ? "Désactivée" : "Indisponible");
     const summary = root.querySelector(".weather-heading p");
-    summary.title = summary.textContent.trim();
+    summary.title = inline ? root.querySelector(".weather-place").textContent : summary.textContent.trim();
     root.querySelector(".forecast-source").hidden = !this._forecast?.openMeteo;
-    this._renderForecast();
+    this._renderForecast(inline);
   }
 
   _syncForecast(choice, source, connected) {
@@ -858,11 +893,11 @@ class FloreSolarisCard extends HTMLElement {
     this._render();
   }
 
-  _renderForecast() {
+  _renderForecast(localOnly) {
     const strip = this._forecastStrip;
     const mode = this._forecast?.mode ?? this._forecastMode;
     const entries = this._forecast?.entries ?? [];
-    strip.hidden = !this._forecast;
+    strip.hidden = !this._forecast || (localOnly && !entries.length);
     const signature = JSON.stringify([mode, entries]);
     if (signature === this._forecastSignature) return;
     this._forecastSignature = signature;
@@ -931,7 +966,7 @@ class FloreSolarisCard extends HTMLElement {
   _renderWindValues() {
     const { label, factor } = WIND_UNITS[this._windUnit];
     const wind = this._wind ?? {};
-    const formatSpeed = value => `${windFormat.format(value * factor)} ${label}`;
+    const formatSpeed = value => `${integerFormat.format(value * factor)} ${label}`;
     for (const button of this._windButtons) {
       const speed = wind.speed;
       const value = Number.isFinite(speed) ? formatSpeed(speed) : "—";
@@ -946,6 +981,24 @@ class FloreSolarisCard extends HTMLElement {
     if (!peak.hidden) peak.textContent = `Max ${formatSpeed(wind.peak)}`;
   }
 
+  _renderAtmosphere(attributes, weather, windScreen) {
+    const fields = Object.keys(ATMOSPHERE_UNITS);
+    const hasTrackerReadings = fields.some(field => Number.isFinite(attributes?.[field]));
+    const inWindScreen = this._weatherPosition.value === "wind" || !hasTrackerReadings;
+    const destination = inWindScreen ? windScreen : this.shadowRoot.querySelector(weather ? ".weather-readings" : ".weather-inline");
+    if (this._atmosphere.parentElement !== destination) destination.append(this._atmosphere);
+    let hasReadings = false;
+    for (const [field, unit] of Object.entries(ATMOSPHERE_UNITS)) {
+      const localValue = attributes?.[field];
+      const value = Number.isFinite(localValue) ? localValue : inWindScreen ? weather?.[field] : null;
+      hasReadings ||= Number.isFinite(value);
+      const reading = field === "pressure" ? Math.round(value) : value;
+      this._optionalField(field, Number.isFinite(value) && measurement(reading, unit));
+    }
+    this._atmosphere.hidden = !hasReadings;
+    return inWindScreen && hasReadings;
+  }
+
   _renderInstruments(attributes, weather) {
     const root = this.shadowRoot;
     const local = Number.isFinite(attributes?.wind) && attributes.wind >= 0 ? attributes.wind : null;
@@ -954,19 +1007,13 @@ class FloreSolarisCard extends HTMLElement {
     const hasWind = Number.isFinite(speed) || Number.isFinite(bearing);
     const source = weather?.openMeteo ? "Open-Meteo" : "Météo Home Assistant";
     this._wind = { speed, source: local === null && Number.isFinite(speed) ? source : "", peak: attributes?.wind_peak };
-    for (const [field, unit] of Object.entries(ATMOSPHERE_UNITS)) {
-      const localValue = attributes?.[field];
-      const value = Number.isFinite(localValue) ? localValue : weather?.[field];
-      const reading = field === "pressure" ? Math.round(value) : value;
-      this._optionalField(field, Number.isFinite(value) && measurement(reading, unit));
-    }
-    const atmosphere = root.querySelector(".atmosphere");
-    atmosphere.hidden = !atmosphere.querySelector("[data-optional]:not([hidden])");
-    root.querySelector(".wind-screen").hidden = !hasWind && atmosphere.hidden;
+    const windScreen = root.querySelector(".wind-screen");
+    const atmosphereInWindScreen = this._renderAtmosphere(attributes, weather, windScreen);
+    windScreen.hidden = !hasWind && !atmosphereInWindScreen;
     const windOrigin = root.querySelector(".wind-origin");
-    windOrigin.hidden = Boolean(attributes) || !weather || (!hasWind && atmosphere.hidden);
+    windOrigin.hidden = Boolean(attributes) || !weather || windScreen.hidden;
     windOrigin.textContent = weather?.openMeteo ? "Open-Meteo" : "Météo HA";
-    this._stage.toggleAttribute("data-wind", hasWind || !atmosphere.hidden);
+    this._stage.toggleAttribute("data-wind", !windScreen.hidden);
     root.querySelector(".wind-display").hidden = !Number.isFinite(speed);
     this._windsockCanvas.hidden = !Number.isFinite(speed);
     this._windsock?.setSpeed(Number.isFinite(speed) ? speed : null);
@@ -1007,7 +1054,7 @@ class FloreSolarisCard extends HTMLElement {
       screen.setAttribute("aria-label", label);
       const meter = screen.querySelector(".power-gauge");
       screen.querySelector(".power-reading").hidden = !Number.isFinite(energy.power) && !total && readings.length === 1;
-      const power = measurement(energy.power, "W");
+      const power = Number.isFinite(energy.power) ? `${integerFormat.format(energy.power)} W` : "—";
       const powerValue = meter.querySelector(".power-value");
       powerValue.textContent = power;
       powerValue.toggleAttribute("data-long", power.length > 8);
@@ -1021,7 +1068,7 @@ class FloreSolarisCard extends HTMLElement {
         meter.setAttribute("aria-valuemax", maximum);
         meter.setAttribute("aria-valuenow", value);
         meter.setAttribute("aria-valuetext", power);
-        meter.querySelector(".gauge-needle").setAttribute("transform", `rotate(${-90 + value / maximum * 180} 60 58)`);
+        meter.querySelector(".gauge-needle").style.transform = `rotate(${-90 + value / maximum * 180}deg)`;
       } else {
         for (const attribute of ["role", "aria-valuemax", "aria-valuenow", "aria-valuetext"]) meter.removeAttribute(attribute);
       }
@@ -1131,6 +1178,10 @@ class FloreSolarisCard extends HTMLElement {
     const entity = this._config.entity || configuredEntity(this._hass);
     if ((entity || "") !== this._overlayEntity) {
       this._overlayEntity = entity || "";
+      this._weatherPosition.value = "summary";
+      try {
+        if (localStorage.getItem(`flore-solaris:weather-position:${this._overlayEntity}`) === "wind") this._weatherPosition.value = "wind";
+      } catch { /* The default remains available without browser storage. */ }
       for (const checkbox of this._overlayInputs) {
         const overlay = checkbox.dataset.overlay;
         checkbox.checked = true;
@@ -1255,10 +1306,10 @@ class FloreSolarisCard extends HTMLElement {
     const nativeWeather = normalizeWeather(source);
     const modelWeather = nativeWeather ? null : normalizeWeather(this._forecast?.fallback);
     const weather = nativeWeather ?? (modelWeather && { ...modelWeather, openMeteo: true });
-    this._renderWeather(source, weather, showPicker);
     const live = available || (connected && basis?.position_from_card) ? attributes : null;
     root.querySelector(".details-offline").hidden = !entity || Boolean(live);
     this._renderInstruments(live, weather);
+    this._renderWeather(source, weather, showPicker);
     this._renderDetails(live, hasPosition);
     if (weatherChanged || geometryChanged) {
       const weatherSignature = JSON.stringify(weather);

@@ -1,5 +1,5 @@
-import { createTrackerGeometry, degrees, dot, ecoPanelTransform, HINGE_HEIGHT, minus, plus, times, zAxis } from "./geometry.js?v=0.1.10";
-import { moonDirection, skyDirection, SKY_FRAGMENT, SKY_VERTEX } from "./landscape.js";
+import { createTrackerGeometry, degrees, dot, ecoPanelTransform, HINGE_HEIGHT, minus, plus, times, zAxis } from "./geometry.js?v=0.1.11";
+import { moonDirection, skyDirection, SKY_FRAGMENT, SKY_VERTEX } from "./landscape.js?v=0.1.11";
 
 const VIEWS = { front: { yaw: 24, pitch: 7 }, rear: { yaw: 204, pitch: -8 } };
 const wrap = angle => ((angle % 360) + 360) % 360;
@@ -12,6 +12,19 @@ const MIN_EYE_HEIGHT = 0.46;
 const MIN_PITCH = Math.asin((MIN_EYE_HEIGHT - FOCUS[2]) / CAMERA_DISTANCE) * 180 / Math.PI;
 const MAX_PITCH = 22;
 const LED_RADIUS = .052;
+const TAU = 2 * Math.PI;
+const WEATHER_TRANSITION_MS = 1200;
+
+function skyWeather(value) {
+  const speed = Number.isFinite(value?.windKmh) ? clamp(value.windKmh / 55, 0, 1) : 0;
+  const bearing = Number.isFinite(value?.windBearing) ? degrees(value.windBearing) : null;
+  return {
+    clouds: value?.clouds ?? .22, fog: value?.fog ?? 0, rain: value?.rain ?? 0, snow: value?.snow ?? 0,
+    shadeClouds: value?.clouds ?? 0, speed,
+    eastWind: bearing === null ? 0 : speed * Math.sin(bearing),
+    northWind: bearing === null ? 0 : speed * Math.cos(bearing),
+  };
+}
 
 function ledMesh() {
   const vertices = [];
@@ -186,7 +199,7 @@ export function createSolarScene(canvas, {
   if (!gl) return null;
   const cameraUniforms = ["horizontal", "vertical", "camera", "eye", "projection"];
   const sky = makeProgram(gl, SKY_VERTEX, SKY_FRAGMENT, [
-    ...cameraUniforms, "sun", "moon", "meteor", "solarElevation", "clock", "weather", "weatherWind",
+    ...cameraUniforms, "sun", "moon", "meteor", "solarElevation", "weather", "weatherWind", "weatherTime", "cloudDrift",
   ]);
   const tracker = makeProgram(gl, TRACKER_VERTEX, TRACKER_FRAGMENT, [
     ...cameraUniforms, "offset", "rotation", "shadowPass", "shadowSlope", "shadowOpacity", "lighting",
@@ -224,15 +237,16 @@ export function createSolarScene(canvas, {
   const sunNeedle = compass.querySelector(".compass-sun");
   const headingLabel = compass.querySelector(".compass-heading");
   let pose, segment, sampleTime, angles, endstopPoints, cabinet, transforms, motorTransforms;
-  let weather = null;
+  let weather = skyWeather(null), weatherTarget = weather, weatherTransition;
   let selectedView = views.find(button => button.getAttribute("aria-pressed") === "true")?.dataset.view;
   let yaw = cameraState?.yaw ?? 0;
   let pitch = cameraState?.pitch ?? VIEWS.front.pitch;
   let cameraNeedsPreset = cameraState?.needsPreset ?? true;
   let cameraTransition, tiltTransition;
   let latitude, longitude, nextMoonUpdate = 0, moon = [0, 0, -1];
-  let frame = 0, lastFrame = -Infinity, visible = true, disposed = false;
-  let ambientTimer = 0, lastReceipt, receptionPulse;
+  let frame = 0, visible = true, disposed = false;
+  let width = 0, height = 0, skyTime = 0, cloudTime = 0, lastSkyFrame = null;
+  let lastReceipt, receptionPulse;
   let pointer, nextMeteor = 0, meteor;
   let lastCompass = "", lastMarkerView = "", pendingMarkerChange = false;
   const markerVisibility = new WeakMap();
@@ -344,7 +358,7 @@ export function createSolarScene(canvas, {
     } else if (!nextMeteor || time >= nextMeteor) {
       if (nextMeteor) {
         const side = Math.random() < 0.5 ? -1 : 1;
-        const field = Math.atan((canvas.clientWidth / canvas.clientHeight) * 1.69 / CAMERA_DISTANCE);
+        const field = Math.atan((width / height) * 1.69 / CAMERA_DISTANCE);
         meteor = {
           start: time,
           azimuth: degrees(yaw + 180) + side * field * 0.64 - 0.08,
@@ -354,6 +368,20 @@ export function createSolarScene(canvas, {
       nextMeteor = time + 42000 + Math.random() * 50000;
     }
     return meteor ? [meteor.azimuth, meteor.altitude, (time - meteor.start) / 950] : [0, 0, -1];
+  }
+
+  function weatherAt(time) {
+    if (!weatherTransition) return weatherTarget;
+    const progress = clamp((time - weatherTransition.start) / WEATHER_TRANSITION_MS, 0, 1);
+    if (progress === 1 || reducedMotion.matches) {
+      weatherTransition = null;
+      return weatherTarget;
+    }
+    const fraction = smooth(progress);
+    return Object.fromEntries(Object.entries(weatherTarget).map(([field, target]) => {
+      const prior = weatherTransition.from[field];
+      return [field, prior + (target - prior) * fraction];
+    }));
   }
 
   function drawSky(axes, sun, elevation, time) {
@@ -366,13 +394,17 @@ export function createSolarScene(canvas, {
     gl.uniform3fv(sky.uniform.sun, sun);
     gl.uniform3fv(sky.uniform.moon, moon);
     gl.uniform1f(sky.uniform.solarElevation, elevation);
-    gl.uniform1f(sky.uniform.clock, reducedMotion.matches ? 0 : (time % 1000000) / 1000);
-    const { clouds = 0.22, fog = 0, rain = 0, snow = 0, windBearing, windKmh = 0 } = weather ?? {};
-    const wind = Number.isFinite(windBearing)
-      ? Math.sin(degrees(windBearing - yaw)) * clamp(windKmh / 55, 0, 1) : 0;
+    const { clouds, fog, rain, snow, eastWind, northWind } = weather;
+    // The cloud position is in world coordinates. Rotating the camera only
+    // changes how the layer is viewed, and won't move the layer itself.
+    const drift = cloudTime * TAU / 500;
+    gl.uniform2f(sky.uniform.cloudDrift, Math.sin(drift) * 1.1, (Math.cos(drift) - 1) * .35);
+    gl.uniform4f(sky.uniform.weatherTime, (skyTime % 32) * TAU / 32,
+      (skyTime * 22) % 128, (skyTime * 2.45) % 128, (skyTime * .65) % TAU);
+    const wind = eastWind * Math.cos(degrees(yaw)) - northWind * Math.sin(degrees(yaw));
     gl.uniform4f(sky.uniform.weather, clouds, fog, rain, snow);
     gl.uniform1f(sky.uniform.weatherWind, wind);
-    gl.uniform3fv(sky.uniform.meteor, meteorPosition(time, elevation < -9 && clouds < 0.9 && fog < 0.7));
+    gl.uniform3fv(sky.uniform.meteor, meteorPosition(skyTime * 1000, elevation < -9 && clouds < 0.9 && fog < 0.7));
     gl.disable(gl.DEPTH_TEST);
     gl.bindBuffer(gl.ARRAY_BUFFER, skyBuffer);
     gl.enableVertexAttribArray(sky.position);
@@ -393,7 +425,7 @@ export function createSolarScene(canvas, {
       gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
       gl.uniform1i(tracker.uniform.shadowPass, true);
       gl.uniform2f(tracker.uniform.shadowSlope, sun[0] / sun[2], sun[1] / sun[2]);
-      const shade = (1 - 0.85 * (weather?.clouds ?? 0)) * (1 - 0.65 * (weather?.fog ?? 0));
+      const shade = (1 - 0.85 * weather.shadeClouds) * (1 - 0.65 * weather.fog);
       gl.uniform1f(tracker.uniform.shadowOpacity, 0.32 * clamp(elevation / 10, 0, 1) * shade);
       drawParts();
       gl.disable(gl.BLEND);
@@ -403,7 +435,7 @@ export function createSolarScene(canvas, {
     gl.uniform1i(tracker.uniform.shadowPass, false);
     const ambient = smooth(clamp((elevation + 16) / 34, 0, 1));
     const dusk = (1 - ambient) * smooth(clamp((elevation + 10) / 13, 0, 1));
-    const softLight = 1 - 0.16 * (weather?.clouds ?? 0) * ambient;
+    const softLight = 1 - 0.16 * weather.shadeClouds * ambient;
     gl.uniform3f(tracker.uniform.lighting, (0.59 + 0.41 * ambient + 0.15 * dusk) * softLight,
       (0.67 + 0.33 * ambient) * softLight, (0.84 + 0.16 * ambient - 0.12 * dusk) * softLight);
     drawParts();
@@ -614,10 +646,9 @@ export function createSolarScene(canvas, {
   }
 
   function updateCompass(azimuth, elevation) {
-    const heading = Math.round(wrap(yaw + 180)) % 360;
-    const sunBearing = Number.isFinite(pose.sun_azimuth) && elevation >= 0 ? Math.round(pose.sun_azimuth) : null;
-    const trackerBearing = Math.round(azimuth);
-    const signature = `${heading}/${trackerBearing}/${sunBearing}`;
+    const heading = wrap(yaw + 180);
+    const sunBearing = Number.isFinite(pose.sun_azimuth) && elevation >= 0 ? pose.sun_azimuth : null;
+    const signature = `${heading}/${azimuth}/${sunBearing}`;
     if (signature === lastCompass) return;
     lastCompass = signature;
     const place = (element, bearing, radius) => {
@@ -626,23 +657,16 @@ export function createSolarScene(canvas, {
       element.style.top = `${50 - radius * Math.cos(relative)}%`;
     };
     compassLabels.forEach(label => place(label, Number(label.dataset.bearing), 39));
-    trackerNeedle.style.transform = `rotate(${trackerBearing - heading}deg)`;
+    trackerNeedle.style.transform = `rotate(${azimuth - heading}deg)`;
     sunNeedle.hidden = sunBearing === null;
     if (sunBearing !== null) place(sunNeedle, sunBearing, 27);
-    headingLabel.textContent = `Cap ${String(heading).padStart(3, "0")}°`;
+    const label = `Cap ${String(Math.round(heading) % 360).padStart(3, "0")}°`;
+    if (headingLabel.textContent !== label) headingLabel.textContent = label;
   }
 
   function render(time) {
     frame = 0;
-    if (!pose || !visible || document.hidden) return;
-    const interactive = time < segment.start + segment.duration || cameraTransition || tiltTransition || pointer;
-    if (time - lastFrame < (interactive ? 15 : 31)) {
-      scheduleRender();
-      return;
-    }
-    const width = canvas.clientWidth, height = canvas.clientHeight;
-    if (!width || !height) return;
-    lastFrame = time;
+    if (!pose || !width || !height || !visible || document.hidden) return;
     const [azimuth, angle] = at(time);
     updateGeometry(azimuth, angle);
     setCamera(time, azimuth);
@@ -652,7 +676,8 @@ export function createSolarScene(canvas, {
       if (progress === 1) tiltTransition = null;
     }
     for (const control of elevationControls) {
-      control.disabled = Number(control.dataset.tilt) > 0 ? pitch >= MAX_PITCH : pitch <= MIN_PITCH;
+      const disabled = Number(control.dataset.tilt) > 0 ? pitch >= MAX_PITCH : pitch <= MIN_PITCH;
+      if (control.disabled !== disabled) control.disabled = disabled;
     }
     const dpr = Math.min(Math.max(window.devicePixelRatio || 1, 1.3), 2, Math.sqrt(1550000 / (width * height)));
     const pixelsX = Math.max(1, Math.round(width * dpr)), pixelsY = Math.max(1, Math.round(height * dpr));
@@ -661,10 +686,23 @@ export function createSolarScene(canvas, {
       canvas.height = pixelsY;
     }
     const axes = cameraAxes(width / height);
-    canvas.dataset.cameraHeight = axes.eye[2].toFixed(3);
+    const cameraHeight = axes.eye[2].toFixed(3);
+    if (canvas.dataset.cameraHeight !== cameraHeight) canvas.dataset.cameraHeight = cameraHeight;
     const hasSun = Number.isFinite(pose.sun_elevation) && Number.isFinite(pose.sun_azimuth);
     const elevation = hasSun ? pose.sun_elevation : 20;
     const sun = hasSun ? skyDirection(pose.sun_azimuth, elevation) : [0, 0, -1];
+    weather = weatherAt(time);
+    const weatherAnimating = !reducedMotion.matches && (
+      Boolean(weather.rain || weather.snow)
+      || (elevation < -5 && weather.clouds < .95)
+      || weather.clouds > .06
+    );
+    if (weatherAnimating && lastSkyFrame !== null) {
+      const elapsed = (time - lastSkyFrame) / 1000;
+      skyTime += elapsed;
+      cloudTime = (cloudTime + elapsed * (1 + weather.speed * .4)) % 500;
+    }
+    lastSkyFrame = weatherAnimating ? time : null;
     gl.viewport(0, 0, pixelsX, pixelsY);
     gl.clear(gl.DEPTH_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
     drawSky(axes, sun, elevation, time);
@@ -673,18 +711,13 @@ export function createSolarScene(canvas, {
     drawMotorLights();
     updateMarkers(axes, width, height, time);
     updateCompass(azimuth, hasSun ? elevation : -90);
-    const animatedWeather = weather?.rain || weather?.snow;
-    const hasStars = elevation < -5 && (weather?.clouds ?? 0) < 0.95;
-    const driftingClouds = (weather?.clouds ?? .22) >= .14;
-    if (interactive || pendingMarkerChange || (!reducedMotion.matches && (hasStars || animatedWeather))) {
+    if (time < segment.start + segment.duration || cameraTransition || tiltTransition
+        || pendingMarkerChange || weatherTransition || weatherAnimating) {
       scheduleRender();
-    } else if (!reducedMotion.matches && driftingClouds) {
-      ambientTimer = setTimeout(scheduleRender, 65);
     }
   }
 
   function scheduleRender() {
-    clearTimeout(ambientTimer);
     if (!frame && !disposed && visible && !document.hidden) frame = requestAnimationFrame(render);
   }
 
@@ -747,13 +780,21 @@ export function createSolarScene(canvas, {
     if (step[0]) orbit(step[0]);
     else tilt(step[1]);
   }, options);
-  document.addEventListener("visibilitychange", scheduleRender, options);
+  document.addEventListener("visibilitychange", () => {
+    lastSkyFrame = null;
+    scheduleRender();
+  }, options);
   reducedMotion.addEventListener("change", scheduleRender, options);
-  const resize = new ResizeObserver(scheduleRender);
+  const resize = new ResizeObserver(([entry]) => {
+    width = Math.round(entry.contentRect.width);
+    height = Math.round(entry.contentRect.height);
+    scheduleRender();
+  });
   resize.observe(canvas);
   const intersection = new IntersectionObserver(([entry]) => {
     visible = entry.isIntersecting;
     if (visible) scheduleRender();
+    else lastSkyFrame = null;
   });
   intersection.observe(canvas);
 
@@ -762,7 +803,11 @@ export function createSolarScene(canvas, {
       return { yaw, pitch, needsPreset: cameraNeedsPreset || Boolean(cameraTransition) };
     },
     setWeather(value) {
-      weather = value;
+      const next = skyWeather(value);
+      if (Object.keys(next).every(key => next[key] === weatherTarget[key])) return;
+      const time = performance.now();
+      weatherTransition = pose && !reducedMotion.matches ? { start: time, from: weatherAt(time) } : null;
+      weatherTarget = next;
       scheduleRender();
     },
     showReception,
@@ -794,7 +839,7 @@ export function createSolarScene(canvas, {
       const motorChanged = value.horizontal_active !== pose?.horizontal_active || value.vertical_active !== pose?.vertical_active;
       const endstopsChanged = Object.keys(markers).some(direction =>
         value.endstops?.[direction]?.active !== pose?.endstops?.[direction]?.active);
-      sampleTime = time;
+      if (!pose || context.reset || anglesChanged || value.received_at !== pose.received_at) sampleTime = time;
       pose = value;
       const diagnosticsChanged = setDiagnostics(value.diagnostics);
       const cabinetChanged = showCabinetAlert(value.cabinet_alerts ?? [], value.cabinetSeverity);
@@ -810,7 +855,6 @@ export function createSolarScene(canvas, {
       receptionPulse?.cancel();
       reception.hidden = true;
       cabinetAlarm.hidden = true;
-      clearTimeout(ambientTimer);
       subscriptions.abort();
       resize.disconnect();
       intersection.disconnect();
