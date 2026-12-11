@@ -5,6 +5,7 @@ from typing import Any
 from homeassistant.components.sensor import SensorEntity
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.device_registry import DeviceInfo
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
@@ -70,7 +71,15 @@ class FloreSolarisSensor(CoordinatorEntity[TrackerCoordinator | EntityTrackerCoo
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
-        attributes = {"flore_solaris": True, **self.coordinator.data}
+        options = self.coordinator.config_entry.options
+        display = {key: options.get(key) for key in (
+            "wind_source", "weather_display", "wind_position", "weather_position"
+        )}
+        registry = er.async_get(self.coordinator.hass)
+        for key in ("auto_switch", "safety_switch"):
+            if reference := options.get(key):
+                display[key] = er.async_resolve_entity_id(registry, reference) or reference
+        attributes = {"flore_solaris": True, **self.coordinator.data, "display_options": display}
         if self._position_from_card:
             attributes["position_from_card"] = True
         return attributes

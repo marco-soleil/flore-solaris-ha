@@ -1,5 +1,7 @@
 # Flore Solaris pour Home Assistant
 
+[Site officiel Flore Solaris](https://tracker.marcosoleil.fr)
+
 Une carte 3D pour suivre un traqueur solaire Flore Solaris ou un modèle déjà relié à Home Assistant. Elle affiche la position du panneau, celle du soleil, l’ombre au sol, les fins de course et les mesures disponibles.
 
 ![Carte Flore Solaris de jour avec deux jauges et les prévisions](https://raw.githubusercontent.com/marco-soleil/flore-solaris-ha/main/docs/images/flore-solaris-tableau.png)
@@ -16,6 +18,9 @@ Une carte 3D pour suivre un traqueur solaire Flore Solaris ou un modèle déjà 
 <!-- ha-marketplace:exclude-end -->
 
 ## Configuration
+
+Dans **Configurer Flore Solaris**, choisis les sources du vent et de la météo, la position des cartouches et les interrupteurs MQTT **ModeAuto** et **Pos_Securite** du traqueur. Les commandes apparaissent à droite de « Détails du traqueur » lorsque ces interrupteurs sont sélectionnés.
+
 
 1. Configure l’intégration. Sélectionne une adresse IP proposée ou saisis l’adresse du traqueur. Renseigne le mot de passe web d’un Flore Solaris si son interface est protégée. Pour une autre adresse, choisis **Continuer avec les mesures Home Assistant** si cette option est proposée.
 2. Ouvre **Flore Solaris** dans le menu latéral pour afficher la page 3D. Si plusieurs traqueurs sont connectés, sélectionne celui que tu veux afficher en haut de la page.

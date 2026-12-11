@@ -48,6 +48,7 @@ DEFAULT_TRACKER_NAME = "Traqueur solaire"
 POSITION_FIELDS = (CONF_TRACKER_AZIMUTH, CONF_TRACKER_ELEVATION)
 NUMERIC_ENTITIES = EntitySelector({"filter": {"domain": ["sensor", "number", "input_number"]}})
 BINARY_ENTITIES = EntitySelector({"filter": {"domain": "binary_sensor"}})
+SWITCH_ENTITY = EntitySelector({"filter": {"domain": "switch"}})
 METER_ENTITIES = EntitySelector({"filter": {"domain": "sensor"}, "multiple": True})
 EXTRA_FIELDS = {
     **{field: NUMERIC_ENTITIES for field in ("sun_azimuth", "sun_elevation", *MEASUREMENT_FIELDS)},
@@ -351,8 +352,11 @@ class FloreSolarisOptionsFlow(config_entries.OptionsFlowWithReload):
         options = self.config_entry.options
         errors: dict[str, str] = {}
         if user_input is not None:
-            user_input = {**user_input, **user_input.get("second_circuit", {}), **user_input.get("display", {})}
+            user_input = {**user_input, **user_input.get("second_circuit", {}), **user_input.get("display", {}), **user_input.get("environment", {})}
             selected = {CONF_ENERGY_SOURCE: user_input[CONF_ENERGY_SOURCE]}
+            for field in ("wind_source", "weather_display", "wind_position", "weather_position", "auto_switch", "safety_switch"):
+                if field in user_input:
+                    selected[field] = user_input[field]
             for field in (CONF_PEAK_POWER, CONF_PEAK_POWER_2):
                 if field in user_input:
                     selected[field] = user_input[field]
@@ -391,6 +395,7 @@ class FloreSolarisOptionsFlow(config_entries.OptionsFlowWithReload):
             suggested.update({field: options[field] for field in (
                 CONF_PEAK_POWER, CONF_PEAK_POWER_2, CONF_ENERGY_NAME, CONF_ENERGY_NAME_2,
                 CONF_PRODUCTION_LAYOUT, CONF_TOTAL_NAME,
+                "wind_source", "weather_display", "wind_position", "weather_position", "auto_switch", "safety_switch",
             ) if field in options})
 
         mode = ["auto", "jsy_2", "jsy_both", "entities", "none"]
@@ -409,6 +414,22 @@ class FloreSolarisOptionsFlow(config_entries.OptionsFlowWithReload):
             }),
             probatio.Optional(CONF_TOTAL_NAME): TextSelector(),
         })
+        environment = probatio.Schema({
+            probatio.Required("wind_source", default="tracker"): SelectSelector({
+                "options": ["tracker", "weather"], "translation_key": "wind_source",
+            }),
+            probatio.Required("weather_display", default="weather"): SelectSelector({
+                "options": ["weather", "tracker"], "translation_key": "weather_display",
+            }),
+            probatio.Required("wind_position", default="footer"): SelectSelector({
+                "options": ["scene", "footer"], "translation_key": "wind_position",
+            }),
+            probatio.Required("weather_position", default="summary"): SelectSelector({
+                "options": ["wind", "summary"], "translation_key": "weather_position",
+            }),
+            probatio.Optional("auto_switch"): SWITCH_ENTITY,
+            probatio.Optional("safety_switch"): SWITCH_ENTITY,
+        })
         schema = probatio.Schema({
             probatio.Required(CONF_ENERGY_SOURCE, default="auto"): SelectSelector({
                 "options": mode, "translation_key": "energy_source",
@@ -419,6 +440,9 @@ class FloreSolarisOptionsFlow(config_entries.OptionsFlowWithReload):
             probatio.Optional(CONF_ENERGY_ENTITIES): METER_ENTITIES,
             probatio.Optional("second_circuit"): section(
                 self.add_suggested_values_to_schema(second, suggested), {"collapsed": True}
+            ),
+            probatio.Optional("environment"): section(
+                self.add_suggested_values_to_schema(environment, suggested), {"collapsed": True}
             ),
             probatio.Optional("display"): section(
                 self.add_suggested_values_to_schema(display, suggested), {"collapsed": True}

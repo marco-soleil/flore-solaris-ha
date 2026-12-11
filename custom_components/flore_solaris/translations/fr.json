@@ -1,52 +1,138 @@
 {
   "selector": {
-    "energy_source": {"options": {"auto": "Automatique", "jsy_2": "JSY · canal 2", "entities": "Capteurs Home Assistant", "none": "Masquer", "jsy_both": "JSY · deux canaux"}},
-    "production_layout": {"options": {"separate": "Séparés", "total": "Fusionnés"}},
-    "discovered_address": {"options": {"manual": "Saisir une autre adresse IP", "other": "Configuration avancée par entités"}},
-    "elevation_reference": {"options": {"from_vertical": "0° panneau vertical, 90° à plat", "from_flat": "0° à plat, 90° panneau vertical"}},
-    "tracking_type": {"options": {"separate": "Deux axes séparés", "combined": "Deux axes combinés", "horizontal": "Axe horizontal", "vertical": "Axe vertical"}}
+    "energy_source": {
+      "options": {
+        "auto": "Automatique",
+        "jsy_2": "JSY · canal 2",
+        "entities": "Capteurs Home Assistant",
+        "none": "Masquer",
+        "jsy_both": "JSY · deux canaux"
+      }
+    },
+    "production_layout": {
+      "options": {
+        "separate": "Séparés",
+        "total": "Fusionnés"
+      }
+    },
+    "discovered_address": {
+      "options": {
+        "manual": "Saisir une autre adresse IP",
+        "other": "Configuration avancée par entités"
+      }
+    },
+    "elevation_reference": {
+      "options": {
+        "from_vertical": "0° panneau vertical, 90° à plat",
+        "from_flat": "0° à plat, 90° panneau vertical"
+      }
+    },
+    "tracking_type": {
+      "options": {
+        "separate": "Deux axes séparés",
+        "combined": "Deux axes combinés",
+        "horizontal": "Axe horizontal",
+        "vertical": "Axe vertical"
+      }
+    },
+    "wind_source": {
+      "options": {
+        "tracker": "Traqueur",
+        "weather": "Météo locale"
+      }
+    },
+    "weather_display": {
+      "options": {
+        "weather": "Météo locale",
+        "tracker": "Traqueur"
+      }
+    },
+    "wind_position": {
+      "options": {
+        "scene": "Paysage",
+        "footer": "Bandeau inférieur"
+      }
+    },
+    "weather_position": {
+      "options": {
+        "wind": "Avec le vent",
+        "summary": "Bandeau inférieur"
+      }
+    }
   },
   "config": {
-    "initiate_flow": {"user": "Ajouter un traqueur"},
+    "initiate_flow": {
+      "user": "Ajouter un traqueur"
+    },
     "step": {
       "select_tracker": {
         "title": "Choisir un traqueur",
         "description": "Sélectionne une adresse IP ou saisis-en une autre.",
-        "data": {"address": "Adresse IP"}
+        "data": {
+          "address": "Adresse IP"
+        }
       },
       "choose_type": {
         "title": "Ajouter un traqueur solaire",
-        "menu_options": {"manual": "Saisir une adresse IP", "other": "Configuration avancée par entités"}
+        "menu_options": {
+          "manual": "Saisir une adresse IP",
+          "other": "Configuration avancée par entités"
+        }
       },
       "generic_address": {
         "title": "Ajouter le traqueur à l’adresse {address}",
         "description": "Aucune donnée Flore Solaris reçue. Tu peux créer le traqueur et choisir ses mesures depuis l’éditeur de la carte.",
-        "menu_options": {"generic": "Continuer avec les mesures Home Assistant", "manual": "Choisir une autre adresse"}
+        "menu_options": {
+          "generic": "Continuer avec les mesures Home Assistant",
+          "manual": "Choisir une autre adresse"
+        }
       },
       "protected_address": {
         "title": "Accès protégé à l’adresse {address}",
         "description": "Renseigne le mot de passe web d’un Flore Solaris ou continue avec les entités Home Assistant pour un autre appareil.",
-        "menu_options": {"password": "Saisir le mot de passe web", "generic": "Continuer avec les mesures Home Assistant", "manual": "Choisir une autre adresse"}
+        "menu_options": {
+          "password": "Saisir le mot de passe web",
+          "generic": "Continuer avec les mesures Home Assistant",
+          "manual": "Choisir une autre adresse"
+        }
       },
       "other": {
         "title": "Autre traqueur",
         "description": "Choisis les deux entités qui donnent les angles du panneau. L’azimut est compté depuis le nord, vers l’est.",
         "data": {
-          "name": "Nom du traqueur", "tracker_azimuth": "Azimut du panneau", "tracker_elevation": "Élévation ou inclinaison du panneau",
-          "elevation_reference": "Convention de l’entité d’élévation", "tracking_type": "Type de traqueur"
+          "name": "Nom du traqueur",
+          "tracker_azimuth": "Azimut du panneau",
+          "tracker_elevation": "Élévation ou inclinaison du panneau",
+          "elevation_reference": "Convention de l’entité d’élévation",
+          "tracking_type": "Type de traqueur"
         },
         "sections": {
           "optional": {
             "name": "Capteurs facultatifs",
             "description": "La scène peut lire le Soleil de Home Assistant quand ses angles ne sont pas renseignés.",
             "data": {
-              "sun_azimuth": "Azimut du soleil", "sun_elevation": "Élévation du soleil", "wind": "Vent",
-              "wind_peak": "Rafale maximale du jour", "temperature": "Température",
-              "humidity": "Humidité", "pressure": "Pression atmosphérique", "voltage": "Tension", "endstop_east": "Butée Est", "endstop_west": "Butée Ouest",
-              "enclosure_temperature": "Température du coffret", "brightness": "Luminosité", "uptime": "Durée de fonctionnement",
-              "wifi_signal": "Signal Wi-Fi (dBm)", "horizontal_actuator": "Position du vérin horizontal", "vertical_actuator": "Position du vérin vertical",
-              "endstop_north": "Butée Nord", "endstop_south": "Butée Sud", "moving": "En mouvement", "automatic": "Mode automatique",
-              "safety": "Sécurité active", "alarm": "Alerte active"
+              "sun_azimuth": "Azimut du soleil",
+              "sun_elevation": "Élévation du soleil",
+              "wind": "Vent",
+              "wind_peak": "Rafale maximale du jour",
+              "temperature": "Température",
+              "humidity": "Humidité",
+              "pressure": "Pression atmosphérique",
+              "voltage": "Tension",
+              "endstop_east": "Butée Est",
+              "endstop_west": "Butée Ouest",
+              "enclosure_temperature": "Température du coffret",
+              "brightness": "Luminosité",
+              "uptime": "Durée de fonctionnement",
+              "wifi_signal": "Signal Wi-Fi (dBm)",
+              "horizontal_actuator": "Position du vérin horizontal",
+              "vertical_actuator": "Position du vérin vertical",
+              "endstop_north": "Butée Nord",
+              "endstop_south": "Butée Sud",
+              "moving": "En mouvement",
+              "automatic": "Mode automatique",
+              "safety": "Sécurité active",
+              "alarm": "Alerte active"
             }
           }
         }
@@ -54,21 +140,31 @@
       "password": {
         "title": "Accès protégé",
         "description": "Saisis le mot de passe de l’interface web du traqueur {address}.",
-        "data": {"password": "Mot de passe web"}
+        "data": {
+          "password": "Mot de passe web"
+        }
       },
       "user": {
         "title": "Ajouter un traqueur par IP",
         "description": "Saisis l’adresse locale du traqueur. Pour un Flore Solaris protégé, tu peux aussi indiquer son mot de passe web.",
-        "data": {"address": "Adresse IP du traqueur", "password": "Mot de passe web"}
+        "data": {
+          "address": "Adresse IP du traqueur",
+          "password": "Mot de passe web"
+        }
       },
       "reconfigure": {
         "title": "Modifier la connexion au traqueur",
         "description": "Renseigne l’adresse et le mot de passe actuels du même traqueur.",
-        "data": {"address": "Adresse du traqueur", "password": "Mot de passe web"}
+        "data": {
+          "address": "Adresse du traqueur",
+          "password": "Mot de passe web"
+        }
       },
       "reauth_confirm": {
         "title": "Reconnecter le traqueur",
-        "data": {"password": "Mot de passe web"}
+        "data": {
+          "password": "Mot de passe web"
+        }
       }
     },
     "error": {
@@ -115,6 +211,17 @@
             "data": {
               "production_layout": "Présentation",
               "production_total_name": "Nom du total (capteurs HA)"
+            }
+          },
+          "environment": {
+            "name": "Environnement et commandes",
+            "data": {
+              "wind_source": "Source du vent",
+              "weather_display": "Météo affichée",
+              "wind_position": "Emplacement du vent",
+              "weather_position": "Emplacement des mesures du traqueur",
+              "auto_switch": "Interrupteur mode automatique",
+              "safety_switch": "Interrupteur position de sécurité"
             }
           }
         }

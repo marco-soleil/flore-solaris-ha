@@ -1,52 +1,138 @@
 {
   "selector": {
-    "energy_source": {"options": {"auto": "Automatic", "jsy_2": "JSY · channel 2", "entities": "Home Assistant sensors", "none": "Hide", "jsy_both": "JSY · both channels"}},
-    "production_layout": {"options": {"separate": "Separate", "total": "Combined"}},
-    "discovered_address": {"options": {"manual": "Enter another IP address", "other": "Advanced entity configuration"}},
-    "elevation_reference": {"options": {"from_vertical": "0° vertical panel, 90° flat", "from_flat": "0° flat, 90° vertical panel"}},
-    "tracking_type": {"options": {"separate": "Separate dual axes", "combined": "Combined dual axes", "horizontal": "Horizontal axis", "vertical": "Vertical axis"}}
+    "energy_source": {
+      "options": {
+        "auto": "Automatic",
+        "jsy_2": "JSY · channel 2",
+        "entities": "Home Assistant sensors",
+        "none": "Hide",
+        "jsy_both": "JSY · both channels"
+      }
+    },
+    "production_layout": {
+      "options": {
+        "separate": "Separate",
+        "total": "Combined"
+      }
+    },
+    "discovered_address": {
+      "options": {
+        "manual": "Enter another IP address",
+        "other": "Advanced entity configuration"
+      }
+    },
+    "elevation_reference": {
+      "options": {
+        "from_vertical": "0° vertical panel, 90° flat",
+        "from_flat": "0° flat, 90° vertical panel"
+      }
+    },
+    "tracking_type": {
+      "options": {
+        "separate": "Separate dual axes",
+        "combined": "Combined dual axes",
+        "horizontal": "Horizontal axis",
+        "vertical": "Vertical axis"
+      }
+    },
+    "wind_source": {
+      "options": {
+        "tracker": "Tracker",
+        "weather": "Local weather"
+      }
+    },
+    "weather_display": {
+      "options": {
+        "weather": "Local weather",
+        "tracker": "Tracker"
+      }
+    },
+    "wind_position": {
+      "options": {
+        "scene": "Scene",
+        "footer": "Footer"
+      }
+    },
+    "weather_position": {
+      "options": {
+        "wind": "With wind",
+        "summary": "Footer"
+      }
+    }
   },
   "config": {
-    "initiate_flow": {"user": "Add a tracker"},
+    "initiate_flow": {
+      "user": "Add a tracker"
+    },
     "step": {
       "select_tracker": {
         "title": "Choose a tracker",
         "description": "Select an IP address or enter a different one.",
-        "data": {"address": "IP address"}
+        "data": {
+          "address": "IP address"
+        }
       },
       "choose_type": {
         "title": "Add a solar tracker",
-        "menu_options": {"manual": "Enter an IP address", "other": "Advanced entity configuration"}
+        "menu_options": {
+          "manual": "Enter an IP address",
+          "other": "Advanced entity configuration"
+        }
       },
       "generic_address": {
         "title": "Add the tracker at {address}",
         "description": "No Flore Solaris data was received. You can add the tracker and select its measurements in the card editor.",
-        "menu_options": {"generic": "Continue with Home Assistant measurements", "manual": "Choose a different address"}
+        "menu_options": {
+          "generic": "Continue with Home Assistant measurements",
+          "manual": "Choose a different address"
+        }
       },
       "protected_address": {
         "title": "Protected access at {address}",
         "description": "Enter the web password for a Flore Solaris tracker, or continue with Home Assistant entities for a different device.",
-        "menu_options": {"password": "Enter the web password", "generic": "Continue with Home Assistant measurements", "manual": "Choose a different address"}
+        "menu_options": {
+          "password": "Enter the web password",
+          "generic": "Continue with Home Assistant measurements",
+          "manual": "Choose a different address"
+        }
       },
       "other": {
         "title": "Other tracker",
         "description": "Choose two entities that provide the panel's angles. Azimuth runs clockwise from north.",
         "data": {
-          "name": "Tracker name", "tracker_azimuth": "Panel azimuth", "tracker_elevation": "Panel elevation or tilt",
-          "elevation_reference": "Elevation entity convention", "tracking_type": "Tracker type"
+          "name": "Tracker name",
+          "tracker_azimuth": "Panel azimuth",
+          "tracker_elevation": "Panel elevation or tilt",
+          "elevation_reference": "Elevation entity convention",
+          "tracking_type": "Tracker type"
         },
         "sections": {
           "optional": {
             "name": "Optional sensors",
             "description": "The view can use Home Assistant's sun when its angles are left blank.",
             "data": {
-              "sun_azimuth": "Sun azimuth", "sun_elevation": "Sun elevation", "wind": "Wind",
-              "wind_peak": "Daily maximum gust", "temperature": "Temperature",
-              "humidity": "Humidity", "pressure": "Atmospheric pressure", "voltage": "Voltage", "endstop_east": "East end stop", "endstop_west": "West end stop",
-              "enclosure_temperature": "Enclosure temperature", "brightness": "Brightness", "uptime": "Uptime",
-              "wifi_signal": "Wi-Fi signal (dBm)", "horizontal_actuator": "Horizontal actuator position", "vertical_actuator": "Vertical actuator position",
-              "endstop_north": "North end stop", "endstop_south": "South end stop", "moving": "Moving", "automatic": "Automatic mode",
-              "safety": "Safety active", "alarm": "Alarm active"
+              "sun_azimuth": "Sun azimuth",
+              "sun_elevation": "Sun elevation",
+              "wind": "Wind",
+              "wind_peak": "Daily maximum gust",
+              "temperature": "Temperature",
+              "humidity": "Humidity",
+              "pressure": "Atmospheric pressure",
+              "voltage": "Voltage",
+              "endstop_east": "East end stop",
+              "endstop_west": "West end stop",
+              "enclosure_temperature": "Enclosure temperature",
+              "brightness": "Brightness",
+              "uptime": "Uptime",
+              "wifi_signal": "Wi-Fi signal (dBm)",
+              "horizontal_actuator": "Horizontal actuator position",
+              "vertical_actuator": "Vertical actuator position",
+              "endstop_north": "North end stop",
+              "endstop_south": "South end stop",
+              "moving": "Moving",
+              "automatic": "Automatic mode",
+              "safety": "Safety active",
+              "alarm": "Alarm active"
             }
           }
         }
@@ -54,21 +140,31 @@
       "password": {
         "title": "Protected access",
         "description": "Enter the web interface password for tracker {address}.",
-        "data": {"password": "Web password"}
+        "data": {
+          "password": "Web password"
+        }
       },
       "user": {
         "title": "Add a tracker by IP address",
         "description": "Enter the local tracker address. For a protected Flore Solaris tracker, you can also enter its web password.",
-        "data": {"address": "Tracker IP address", "password": "Web password"}
+        "data": {
+          "address": "Tracker IP address",
+          "password": "Web password"
+        }
       },
       "reconfigure": {
         "title": "Update the tracker connection",
         "description": "Enter the current address and web password of the same tracker.",
-        "data": {"address": "Tracker address", "password": "Web password"}
+        "data": {
+          "address": "Tracker address",
+          "password": "Web password"
+        }
       },
       "reauth_confirm": {
         "title": "Reconnect the tracker",
-        "data": {"password": "Web password"}
+        "data": {
+          "password": "Web password"
+        }
       }
     },
     "error": {
@@ -115,6 +211,17 @@
             "data": {
               "production_layout": "Display layout",
               "production_total_name": "Total name (Home Assistant sensors)"
+            }
+          },
+          "environment": {
+            "name": "Environment and controls",
+            "data": {
+              "wind_source": "Wind source",
+              "weather_display": "Displayed weather",
+              "wind_position": "Wind placement",
+              "weather_position": "Tracker measurements placement",
+              "auto_switch": "Automatic mode switch",
+              "safety_switch": "Safety position switch"
             }
           }
         }
