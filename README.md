@@ -19,7 +19,7 @@ Une carte 3D pour suivre un traqueur solaire Flore Solaris ou un modèle déjà 
 
 ## Configuration
 
-Dans **Configurer Flore Solaris**, choisis la source des prévisions, puis séparément la source et l’emplacement de la vitesse, de la direction et du maximum du vent. La rafale prévue par la météo est distinguée du maximum mesuré par le traqueur. Choisis aussi la source de température, humidité et pression et les interrupteurs MQTT **ModeAuto** et **Pos_Securite** du traqueur. Les commandes apparaissent à droite de « Détails du traqueur » lorsque ces interrupteurs sont sélectionnés.
+Dans **Configurer Flore Solaris**, choisis la source des prévisions, puis séparément la source et l’emplacement de la vitesse, de la direction et du maximum du vent. La rafale prévue par la météo est distinguée du maximum mesuré par le traqueur. Choisis aussi la source de température, humidité et pression et les interrupteurs MQTT **ModeAuto** et **Pos_Securite** du traqueur. Les commandes apparaissent à droite de « Détails du traqueur » lorsque ces interrupteurs sont sélectionnés. Le cartouche du vent n’affiche pas le nom de sa source ; si une mesure sélectionnée est absente, la direction et le maximum correspondants sont masqués.
 
 
 1. Configure l’intégration. Sélectionne une adresse IP proposée ou saisis l’adresse du traqueur. Renseigne le mot de passe web d’un Flore Solaris si son interface est protégée. Pour une autre adresse, choisis **Continuer avec les mesures Home Assistant** si cette option est proposée.
@@ -67,7 +67,9 @@ Le dernier traqueur choisi dans la page Flore Solaris est mémorisé par le navi
 
 En suivi d’azimut à plat, la carte affiche la mesure et le seuil du mode nuage dans l’unité utilisée par le traqueur. Sur une carte étroite, le libellé **Seuil** garde les deux mesures sur une ligne.
 
-Le bandeau reprend le message et la couleur de l’ESP. La nuit, un voile atténue la carte et un peu plus le bandeau. Les détails gardent leur luminosité. **Détails du traqueur** affiche les angles, les horaires solaires, les mesures disponibles, le niveau Wi-Fi et l’adresse locale. Un défaut Hall repère les butées de l’axe concerné. Si une alerte concerne le coffret, son voyant s’allume et la caméra se tourne vers lui. Le symbole Wi-Fi se barre si la liaison au traqueur est interrompue.
+Le bandeau reprend le message et la couleur de l’ESP. La nuit, un voile atténue la carte et un peu plus le bandeau. Les détails gardent leur luminosité. **Détails du traqueur** affiche les angles, les horaires solaires, les mesures disponibles et l’adresse locale. Un défaut Hall repère les butées de l’axe concerné. Si une alerte concerne le coffret, son voyant s’allume et la caméra se tourne vers lui. Le symbole Wi-Fi se barre si la liaison au traqueur est interrompue.
+
+La dernière ligne des détails donne le lien du site officiel, l’IP du traqueur et, si celui-ci le fournit, son adresse mDNS cliquable. Le niveau Wi-Fi reste signalé par l’icône du bandeau.
 
 La scène affiche les mécaniques à axes séparés et à axes combinés de type Eco-Worthy. En cas de perte des données, la carte indique le temps écoulé depuis la dernière position reçue. Le rendu utilise WebGL.
 

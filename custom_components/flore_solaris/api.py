@@ -187,6 +187,19 @@ class TrackerClient:
     async def read_configuration(self) -> tuple[dict[str, Any], dict[str, Any]]:
         return await self.get_json("data_moteurs.json"), await self.get_json("data_capteurs.json")
 
+    async def read_mdns(self) -> str | None:
+        """Read the hostname already exposed by the tracker's network page."""
+        value = (await self.get_json("data.json")).get("mdns")
+        if not isinstance(value, str):
+            return None
+        hostname = value.removesuffix(".local").strip().lower()
+        if not hostname or len(hostname) > 63:
+            return None
+        if (not hostname[0].isalnum() or not hostname[-1].isalnum()
+                or any(not (char.isascii() and (char.isalnum() or char == "-")) for char in hostname)):
+            return None
+        return hostname + ".local"
+
     async def read_live(self) -> dict[str, Any]:
         return await self.get_json("data_sun_live.json")
 
