@@ -1,6 +1,7 @@
 {
   "selector": {
-    "energy_source": {"options": {"auto": "Automatic", "jsy_2": "JSY · channel 2", "entities": "Home Assistant sensors", "none": "Hide"}},
+    "energy_source": {"options": {"auto": "Automatic", "jsy_2": "JSY · channel 2", "entities": "Home Assistant sensors", "none": "Hide", "jsy_both": "JSY · both channels"}},
+    "production_layout": {"options": {"separate": "Separate", "total": "Combined"}},
     "discovered_address": {"options": {"manual": "Enter another IP address", "other": "Advanced entity configuration"}},
     "elevation_reference": {"options": {"from_vertical": "0° vertical panel, 90° flat", "from_flat": "0° flat, 90° vertical panel"}},
     "tracking_type": {"options": {"separate": "Separate dual axes", "combined": "Combined dual axes", "horizontal": "Horizontal axis", "vertical": "Vertical axis"}}
@@ -89,15 +90,39 @@
     "step": {
       "init": {
         "title": "Power and energy",
-        "description": "Enter the combined peak power of your panels to set the gauge scale. Automatic mode uses channel 1 on the JSY. Without a JSY, select your power sensors and cumulative energy meters. Home Assistant history is used to calculate generation since sunrise. Select separate circuits when adding several readings.",
+        "description": "Choose the source and enter the peak power to set the gauge scale. Automatic mode uses JSY channel 1 when available. Home Assistant meters are measured since sunrise.",
         "data": {
           "energy_source": "Reading source",
-          "peak_power": "Tracker peak power",
+          "peak_power": "Peak power (channel 1 or single circuit)",
           "power_entities": "Power sensors",
-          "energy_entities": "Cumulative energy meters"
+          "energy_entities": "Cumulative energy meters",
+          "energy_name": "First circuit name (Home Assistant sensors)"
+        },
+        "sections": {
+          "second_circuit": {
+            "name": "Second circuit",
+            "description": "Enter its peak power. With Home Assistant sensors, choose readings from a distinct circuit.",
+            "data": {
+              "peak_power_2": "Second channel peak power",
+              "energy_name_2": "Second circuit name (Home Assistant sensors)",
+              "power_entities_2": "Power sensors",
+              "energy_entities_2": "Cumulative energy meters"
+            }
+          },
+          "display": {
+            "name": "Two-channel display",
+            "description": "The total adds two distinct circuits. The default name for Home Assistant sensors is “Total c1+c2”.",
+            "data": {
+              "production_layout": "Display layout",
+              "production_total_name": "Total name (Home Assistant sensors)"
+            }
+          }
         }
       }
     },
-    "error": {"unknown_input": "This entity could not be found in Home Assistant."}
+    "error": {
+      "unknown_input": "This entity could not be found in Home Assistant.",
+      "duplicate_meter": "Each power or energy sensor must belong to only one of the two circuits."
+    }
   }
 }

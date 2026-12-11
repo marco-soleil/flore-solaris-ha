@@ -1,6 +1,7 @@
 {
   "selector": {
-    "energy_source": {"options": {"auto": "Automatique", "jsy_2": "JSY · canal 2", "entities": "Capteurs Home Assistant", "none": "Masquer"}},
+    "energy_source": {"options": {"auto": "Automatique", "jsy_2": "JSY · canal 2", "entities": "Capteurs Home Assistant", "none": "Masquer", "jsy_both": "JSY · deux canaux"}},
+    "production_layout": {"options": {"separate": "Séparés", "total": "Fusionnés"}},
     "discovered_address": {"options": {"manual": "Saisir une autre adresse IP", "other": "Configuration avancée par entités"}},
     "elevation_reference": {"options": {"from_vertical": "0° panneau vertical, 90° à plat", "from_flat": "0° à plat, 90° panneau vertical"}},
     "tracking_type": {"options": {"separate": "Deux axes séparés", "combined": "Deux axes combinés", "horizontal": "Axe horizontal", "vertical": "Axe vertical"}}
@@ -89,15 +90,39 @@
     "step": {
       "init": {
         "title": "Puissance et énergie",
-        "description": "Saisis la puissance crête totale des panneaux pour régler l’échelle de la jauge. En mode automatique, le JSY utilise son canal 1. Sans JSY, choisis tes capteurs de puissance et d’énergie cumulée. L’historique Home Assistant sert à calculer la production depuis le lever du soleil. Pour additionner des mesures, sélectionne des circuits distincts.",
+        "description": "Choisis la source et saisis la puissance crête pour régler l’échelle. Le mode automatique utilise le canal 1 du JSY lorsqu’il est disponible. Les compteurs Home Assistant sont lus depuis le lever du soleil.",
         "data": {
           "energy_source": "Source des mesures",
-          "peak_power": "Puissance crête du traqueur",
+          "peak_power": "Puissance crête (canal 1 ou circuit unique)",
           "power_entities": "Capteurs de puissance",
-          "energy_entities": "Compteurs d’énergie cumulée"
+          "energy_entities": "Compteurs d’énergie cumulée",
+          "energy_name": "Nom du premier circuit (capteurs HA)"
+        },
+        "sections": {
+          "second_circuit": {
+            "name": "Deuxième circuit",
+            "description": "Renseigne sa puissance crête. Avec des capteurs Home Assistant, choisis les mesures d’un circuit distinct.",
+            "data": {
+              "peak_power_2": "Puissance crête du deuxième canal",
+              "energy_name_2": "Nom du deuxième circuit (capteurs HA)",
+              "power_entities_2": "Capteurs de puissance",
+              "energy_entities_2": "Compteurs d’énergie cumulée"
+            }
+          },
+          "display": {
+            "name": "Affichage des deux canaux",
+            "description": "Le total additionne deux circuits distincts. Avec des capteurs Home Assistant, le nom par défaut est « Total c1+c2 ».",
+            "data": {
+              "production_layout": "Présentation",
+              "production_total_name": "Nom du total (capteurs HA)"
+            }
+          }
         }
       }
     },
-    "error": {"unknown_input": "Cette entité est introuvable dans Home Assistant."}
+    "error": {
+      "unknown_input": "Cette entité est introuvable dans Home Assistant.",
+      "duplicate_meter": "Chaque capteur de puissance ou d’énergie doit appartenir à un seul des deux circuits."
+    }
   }
 }

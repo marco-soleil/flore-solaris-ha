@@ -12,6 +12,9 @@ const xAxis = [1, 0, 0];
 const yAxis = [0, 1, 0];
 const worldAxes = [xAxis, yAxis, zAxis];
 export const HINGE_HEIGHT = 1.91;
+export const DEFAULT_STRUCTURE_COLOR = "#737f80";
+export const normalizeStructureColor = value => typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value)
+  ? value.toLowerCase() : DEFAULT_STRUCTURE_COLOR;
 const ECO_MAST_PIVOT = [0, 0, 1.76];
 const ECO_HINGE_GAP = 0.17;
 
@@ -33,7 +36,7 @@ export function ecoPanelTransform(azimuth, elevation) {
 
 export function createTrackerGeometry(pose, {
   linkagesOnly = false, driveType = "separate",
-  panelCount = driveType === "combined" ? 4 : 2, panelLayout = "horizontal",
+  panelCount = driveType === "combined" ? 4 : 2, panelLayout = "horizontal", structureColor = DEFAULT_STRUCTURE_COLOR,
 } = {}) {
   const vertical = panelLayout === "vertical";
   const combined = driveType === "combined";
@@ -80,9 +83,11 @@ export function createTrackerGeometry(pose, {
   const mastPoint = (u, v, z) => plus([0, 0, z], plus(times(across, u), times(front, v)));
   const light = unit([-0.58, -0.65, 1.25]);
   const secondaryLight = unit([0.72, 0.46, 1.03]);
+  const metal = normalizeStructureColor(structureColor).slice(1).match(/.{2}/g)
+    .map(channel => parseInt(channel, 16) / 255);
   const materials = {
     concrete: [0.61, 0.65, 0.62], concreteTop: [0.76, 0.80, 0.76],
-    galvanized: [0.55, 0.61, 0.60], frame: [0.75, 0.80, 0.80],
+    galvanized: metal, frame: [.57, .61, .64],
     support: [0.25, 0.30, 0.30], rubber: [0.09, 0.13, 0.13],
     steel: [0.40, 0.45, 0.45], chrome: [0.73, 0.79, 0.82],
     backsheet: [0.26, 0.34, 0.35], cellBed: [0.095, 0.16, 0.20],
@@ -90,7 +95,7 @@ export function createTrackerGeometry(pose, {
     brass: [0.64, 0.49, 0.25], connector: [0.16, 0.23, 0.25]
   };
   const base = [], swivel = [], panels = [], linkages = [];
-  const horizontalMotor = [], verticalMotor = [];
+  const motorLights = {};
   let vertices = base;
 
   function triangle(a, b, c, material, brightness = 1, target = vertices) {
@@ -133,11 +138,12 @@ export function createTrackerGeometry(pose, {
     }
   }
 
-  function motorLight(a, b, radius, target) {
-    const previous = vertices;
-    vertices = target;
-    tube(a, b, radius, [.31, .98, .93], 14);
-    vertices = previous;
+  function motorLight(axis, start, end, radius) {
+    const length = minus(end, start);
+    const along = unit(length);
+    const across = unit(cross(along, Math.abs(dot(along, zAxis)) > .95 ? xAxis : zAxis));
+    const up = cross(along, across);
+    motorLights[axis] = [[...times(across, radius), ...times(up, radius), ...length], start];
   }
 
   function drawCabinet(height, outward, sensor) {
@@ -169,8 +175,8 @@ export function createTrackerGeometry(pose, {
     const upperAxes = [rail, beam, ecoNormal];
     const lower = (x, y, z) => plus(ECO_MAST_PIVOT, plus(plus(times(xAxis, x), times(beam, y)), times(beamUp, z)));
     const upper = (x, y, z) => plus(upperHinge, plus(plus(times(rail, x), times(beam, y)), times(ecoNormal, z)));
-    const zinc = [.67, .70, .69];
-    const railZinc = [.59, .66, .69];
+    const zinc = metal;
+    const railZinc = times(metal, .9);
 
     if (!linkagesOnly) {
       box([0, 0, .047], [.41, .41, .047], worldAxes, materials.concrete, materials.concreteTop);
@@ -218,8 +224,8 @@ export function createTrackerGeometry(pose, {
       for (const [x, y] of modulePositions) {
         box(upper(x, y, .199), [frameWidth, frameHeight, .018], upperAxes, materials.backsheet, materials.cellBed);
         for (const side of [-1, 1]) {
-          box(upper(x + side * frameWidth, y, .209), [.014, frameHeight + .012, .029], upperAxes, zinc);
-          box(upper(x, y + side * frameHeight, .209), [frameWidth - .014, .014, .029], upperAxes, zinc);
+          box(upper(x + side * frameWidth, y, .209), [.014, frameHeight + .012, .029], upperAxes, materials.frame);
+          box(upper(x, y + side * frameHeight, .209), [frameWidth - .014, .014, .029], upperAxes, materials.frame);
         }
         const cellWidth = (2 * frameWidth - .08) / cellsAcross;
         const cellHeight = (2 * frameHeight - .08) / cellsUp;
@@ -236,14 +242,14 @@ export function createTrackerGeometry(pose, {
 
     vertices = linkages;
 
-    function actuator(foot, head, bodyLength, motorSide, indicator) {
+    function actuator(foot, head, bodyLength, motorSide, axis) {
       const along = unit(minus(head, foot));
       const barrelLength = Math.min(bodyLength, Math.hypot(...minus(head, foot)) * .8);
       const collar = plus(foot, times(along, barrelLength));
       tube(foot, collar, .035, materials.chrome, 14);
       const lightEnd = barrelLength * .81;
       const lightStart = Math.max(lightEnd - .037, barrelLength * .35);
-      motorLight(plus(foot, times(along, lightStart)), plus(foot, times(along, lightEnd)), .038, indicator);
+      motorLight(axis, plus(foot, times(along, lightStart)), plus(foot, times(along, lightEnd)), .038);
       tube(midpoint(foot, collar, .93), collar, .040, materials.rubber, 14);
       tube(collar, head, .015, materials.chrome, 12);
       const motorBase = plus(plus(foot, times(motorSide, .054)), times(along, .025));
@@ -255,16 +261,15 @@ export function createTrackerGeometry(pose, {
 
     const southFoot = [0, -.125, 1.17], southHead = lower(0, -.55, -.075);
     const westFoot = lower(-.029, .62, -.65), westHead = upper(-.76, .46, .072);
-    actuator(southFoot, southHead, .32, xAxis, verticalMotor);
-    actuator(westFoot, westHead, .53, beam, horizontalMotor);
+    actuator(southFoot, southHead, .32, xAxis, "vertical");
+    actuator(westFoot, westHead, .53, beam, "horizontal");
     const cabinet = drawCabinet(.98, times(yAxis, -1), southFoot);
     return {
       base: new Float32Array(base),
       swivel: new Float32Array(swivel),
       panels: new Float32Array(panels),
       linkages: new Float32Array(linkages),
-      horizontalMotor: new Float32Array(horizontalMotor),
-      verticalMotor: new Float32Array(verticalMotor),
+      motorLights,
       cabinet,
       endstopPoints: {
         east: upper(halfWidth - .15, .46, .045), west: upper(-halfWidth + .15, .46, .045),
@@ -313,7 +318,6 @@ export function createTrackerGeometry(pose, {
     tube(mastPoint(-0.02, 0, 1.87), mastPoint(-0.27, 0, 1.87), 0.060, materials.galvanized);
     box(mastPoint(-0.33, 0, 1.88), [0.095,0.125,0.112], swivelAxes, materials.support, materials.steel);
     tube(mastPoint(-0.43, 0, 1.87), mastPoint(-0.53, 0, 1.87), 0.076, materials.steel);
-    motorLight(mastPoint(-.493, 0, 1.87), mastPoint(-.521, 0, 1.87), .078, horizontalMotor);
     tube([0,0,0.67], [0,0,0.78], 0.106, materials.steel);
     for (const side of [-1, 1]) {
       box(mastPoint(side * 0.042, -0.105, 0.73), [0.013, 0.042, 0.041], swivelAxes, materials.steel);
@@ -331,6 +335,7 @@ export function createTrackerGeometry(pose, {
   }
 
   vertices = linkages;
+  motorLight("horizontal", mastPoint(-.493, 0, 1.87), mastPoint(-.521, 0, 1.87), .078);
   tube(mastPoint(0.02, 0, HINGE_HEIGHT), point(0, 0, -0.12), 0.068, materials.chrome, 12);
   for (const u of [-.54, .54].map(factor => halfWidth * factor)) {
     tube(mastPoint(0, 0.03, 1.80), point(u, -0.44, -0.18), 0.032, materials.support, 8);
@@ -344,7 +349,7 @@ export function createTrackerGeometry(pose, {
   tube(jackLow, midpoint(jackLow, barrelEnd, 0.23), 0.053, materials.support, 12);
   tube(barrelEnd, jackHigh, 0.019, materials.chrome, 12);
   tube(midpoint(jackLow, barrelEnd, 0.91), barrelEnd, 0.048, materials.steel, 12);
-  motorLight(midpoint(jackLow, barrelEnd, .28), midpoint(jackLow, barrelEnd, .32), .046, verticalMotor);
+  motorLight("vertical", midpoint(jackLow, barrelEnd, .28), midpoint(jackLow, barrelEnd, .32), .046);
   for (const joint of [jackLow, jackHigh]) {
     tube(plus(joint, times(across, -0.061)), plus(joint, times(across, 0.061)), 0.022, materials.chrome, 10);
   }
@@ -356,8 +361,7 @@ export function createTrackerGeometry(pose, {
     swivel: new Float32Array(swivel),
     panels: new Float32Array(panels),
     linkages: new Float32Array(linkages),
-    horizontalMotor: new Float32Array(horizontalMotor),
-    verticalMotor: new Float32Array(verticalMotor),
+    motorLights,
     cabinet,
     endstopPoints: {
       east: point(halfWidth * .79, -.43, -.19),

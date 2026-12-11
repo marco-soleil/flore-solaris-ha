@@ -19,6 +19,8 @@ const CONDITIONS = {
 const SPEED_TO_KMH = { "km/h": 1, "m/s": 3.6, mph: 1.609344, "mi/h": 1.609344, kn: 1.852, kt: 1.852, "ft/s": 1.09728 };
 const BEARINGS = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"];
 
+export const weatherCondition = state => Object.hasOwn(CONDITIONS, state) ? CONDITIONS[state] : null;
+
 function windBearing(value) {
   if (Number.isFinite(value)) return ((value % 360) + 360) % 360;
   if (typeof value !== "string") return null;
@@ -34,7 +36,7 @@ export function weatherEntities(hass) {
 
 export function resolveWeather(hass, configured, entities) {
   const states = hass?.states ?? {};
-  if (configured === "none") return undefined;
+  if (configured === "none" || configured === "open-meteo") return undefined;
   if (typeof configured === "string" && configured.startsWith("weather.")) return states[configured];
   return states["weather.forecast_home"] ?? states["weather.home"]
     ?? (entities.length === 1 ? entities[0] : undefined);
@@ -46,8 +48,7 @@ export function normalizeWeather(entity) {
   if (!entity || entity.state === "unavailable" || entity.state === "unknown") return null;
 
   const attributes = entity.attributes;
-  const condition = Object.hasOwn(CONDITIONS, entity.state)
-    ? CONDITIONS[entity.state] : { label: entity.state, clouds: 0.25 };
+  const condition = weatherCondition(entity.state) ?? { label: entity.state, clouds: 0.25 };
   const cloudCoverage = Number.isFinite(attributes.cloud_coverage)
     ? Math.max(0, Math.min(100, attributes.cloud_coverage)) : null;
   const speedFactor = Object.hasOwn(SPEED_TO_KMH, attributes.wind_speed_unit)

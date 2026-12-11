@@ -1,4 +1,4 @@
-import { createTrackerGeometry, degrees, dot, ecoPanelTransform, HINGE_HEIGHT, minus, plus, times, zAxis } from "./geometry.js?v=0.1.9";
+import { createTrackerGeometry, degrees, dot, ecoPanelTransform, HINGE_HEIGHT, minus, plus, times, zAxis } from "./geometry.js?v=0.1.10";
 import { moonDirection, skyDirection, SKY_FRAGMENT, SKY_VERTEX } from "./landscape.js";
 
 const VIEWS = { front: { yaw: 24, pitch: 7 }, rear: { yaw: 204, pitch: -8 } };
@@ -163,9 +163,24 @@ function orientMeshes(azimuth, elevation) {
   return [[IDENTITY, ZERO], [swivel, ZERO], [panels, offset], [IDENTITY, ZERO]];
 }
 
+function motorBandMesh() {
+  const vertices = [];
+  for (let side = 0; side < 14; side += 1) {
+    const a = side * Math.PI / 7, b = (side + 1) * Math.PI / 7;
+    const x = Math.cos(a), y = Math.sin(a), nextX = Math.cos(b), nextY = Math.sin(b);
+    const shade = .86 + .1 * Math.cos(a);
+    const color = times([.42, 1, .95], shade);
+    for (const point of [[x, y, 0], [nextX, nextY, 0], [nextX, nextY, 1],
+      [x, y, 0], [nextX, nextY, 1], [x, y, 1]]) {
+      vertices.push(...point, ...color);
+    }
+  }
+  return new Float32Array(vertices);
+}
+
 export function createSolarScene(canvas, {
   markers, diagnosticLayer, reception, cabinetAlarm, compass, views, elevationControls,
-  driveType = "separate", panelCount, panelLayout, cameraState,
+  driveType = "separate", panelCount, panelLayout, cameraState, structureColor,
 }) {
   const gl = canvas.getContext("webgl", { alpha: false, antialias: true, stencil: true });
   if (!gl) return null;
@@ -184,7 +199,7 @@ export function createSolarScene(canvas, {
   const combined = driveType === "combined";
   const mesh = createTrackerGeometry({
     tracker_azimuth: 0, tracker_elevation: combined ? 90 : 0,
-  }, { driveType, panelCount, panelLayout });
+  }, { driveType, panelCount, panelLayout, structureColor });
   const parts = ["base", "swivel", "panels", "linkages"].map(name => {
     const buffer = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
@@ -192,15 +207,10 @@ export function createSolarScene(canvas, {
     return { buffer, count: mesh[name].length / 6, occluder: meshBounds(mesh[name]) };
   });
   const links = parts.at(-1);
-  const motorLights = [
-    ["horizontalMotor", "horizontal_active", combined ? 3 : 1],
-    ["verticalMotor", "vertical_active", 3],
-  ].map(([name, active, transformIndex]) => {
-    const buffer = gl.createBuffer();
-    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-    gl.bufferData(gl.ARRAY_BUFFER, mesh[name], transformIndex === 3 ? gl.DYNAMIC_DRAW : gl.STATIC_DRAW);
-    return { name, active, transformIndex, buffer, count: mesh[name].length / 6 };
-  });
+  const motorBand = motorBandMesh();
+  const motorLight = { buffer: gl.createBuffer(), count: motorBand.length / 6 };
+  gl.bindBuffer(gl.ARRAY_BUFFER, motorLight.buffer);
+  gl.bufferData(gl.ARRAY_BUFFER, motorBand, gl.STATIC_DRAW);
   const diodes = ledMesh();
   const ledBuffer = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER, ledBuffer);
@@ -213,7 +223,7 @@ export function createSolarScene(canvas, {
   const trackerNeedle = compass.querySelector(".compass-tracker");
   const sunNeedle = compass.querySelector(".compass-sun");
   const headingLabel = compass.querySelector(".compass-heading");
-  let pose, segment, sampleTime, angles, endstopPoints, cabinet, transforms;
+  let pose, segment, sampleTime, angles, endstopPoints, cabinet, transforms, motorTransforms;
   let weather = null;
   let selectedView = views.find(button => button.getAttribute("aria-pressed") === "true")?.dataset.view;
   let yaw = cameraState?.yaw ?? 0;
@@ -243,18 +253,13 @@ export function createSolarScene(canvas, {
     angles = [azimuth, elevation];
     const geometry = createTrackerGeometry({
       tracker_azimuth: azimuth, tracker_elevation: elevation,
-    }, { linkagesOnly: true, driveType, panelCount, panelLayout });
+    }, { linkagesOnly: true, driveType, panelCount, panelLayout, structureColor });
     endstopPoints = geometry.endstopPoints;
     cabinet = geometry.cabinet;
+    motorTransforms = geometry.motorLights;
     gl.bindBuffer(gl.ARRAY_BUFFER, links.buffer);
     gl.bufferSubData(gl.ARRAY_BUFFER, 0, geometry.linkages);
     links.occluder = meshBounds(geometry.linkages);
-    for (const motor of motorLights) {
-      if (motor.transformIndex === 3) {
-        gl.bindBuffer(gl.ARRAY_BUFFER, motor.buffer);
-        gl.bufferSubData(gl.ARRAY_BUFFER, 0, geometry[motor.name]);
-      }
-    }
     transforms = orientMeshes(azimuth, elevation);
     if (combined) transforms[2] = ecoPanelTransform(azimuth, elevation);
   }
@@ -323,13 +328,11 @@ export function createSolarScene(canvas, {
     parts.forEach((part, index) => drawMesh(part, transforms[index]));
   }
 
-  function drawMotorLights(time) {
+  function drawMotorLights() {
     if (!pose.horizontal_active && !pose.vertical_active) return;
-    const intensity = reducedMotion.matches ? 1.65 : 1.55 + .22 * Math.sin(time / 300);
-    gl.uniform3f(tracker.uniform.lighting, intensity, intensity, intensity);
-    for (const motor of motorLights) {
-      if (pose[motor.active]) drawMesh(motor, transforms[motor.transformIndex]);
-    }
+    gl.uniform3f(tracker.uniform.lighting, 1, 1, 1);
+    if (pose.horizontal_active) drawMesh(motorLight, motorTransforms.horizontal);
+    if (pose.vertical_active) drawMesh(motorLight, motorTransforms.vertical);
   }
 
   function meteorPosition(time, night) {
@@ -667,14 +670,13 @@ export function createSolarScene(canvas, {
     drawSky(axes, sun, elevation, time);
     drawTracker(axes, sun, elevation);
     drawEndstopLights();
-    drawMotorLights(time);
+    drawMotorLights();
     updateMarkers(axes, width, height, time);
     updateCompass(azimuth, hasSun ? elevation : -90);
     const animatedWeather = weather?.rain || weather?.snow;
     const hasStars = elevation < -5 && (weather?.clouds ?? 0) < 0.95;
     const driftingClouds = (weather?.clouds ?? .22) >= .14;
-    const motorActive = pose.horizontal_active || pose.vertical_active;
-    if (interactive || pendingMarkerChange || (!reducedMotion.matches && (hasStars || animatedWeather || motorActive))) {
+    if (interactive || pendingMarkerChange || (!reducedMotion.matches && (hasStars || animatedWeather))) {
       scheduleRender();
     } else if (!reducedMotion.matches && driftingClouds) {
       ambientTimer = setTimeout(scheduleRender, 65);
@@ -789,6 +791,7 @@ export function createSolarScene(canvas, {
         };
       }
       const sunlightChanged = value.sun_azimuth !== pose?.sun_azimuth || value.sun_elevation !== pose?.sun_elevation;
+      const motorChanged = value.horizontal_active !== pose?.horizontal_active || value.vertical_active !== pose?.vertical_active;
       const endstopsChanged = Object.keys(markers).some(direction =>
         value.endstops?.[direction]?.active !== pose?.endstops?.[direction]?.active);
       sampleTime = time;
@@ -796,7 +799,8 @@ export function createSolarScene(canvas, {
       const diagnosticsChanged = setDiagnostics(value.diagnostics);
       const cabinetChanged = showCabinetAlert(value.cabinet_alerts ?? [], value.cabinetSeverity);
       showReception(value.received_at, !context.offline);
-      if (context.reset || locationChanged || anglesChanged || sunlightChanged || endstopsChanged || diagnosticsChanged || cabinetChanged) {
+      if (context.reset || locationChanged || anglesChanged || sunlightChanged || endstopsChanged
+          || motorChanged || diagnosticsChanged || cabinetChanged) {
         scheduleRender();
       }
     },
@@ -816,8 +820,8 @@ export function createSolarScene(canvas, {
       gl.disableVertexAttribArray(material);
       gl.deleteBuffer(skyBuffer);
       gl.deleteBuffer(ledBuffer);
+      gl.deleteBuffer(motorLight.buffer);
       parts.forEach(({ buffer }) => gl.deleteBuffer(buffer));
-      motorLights.forEach(({ buffer }) => gl.deleteBuffer(buffer));
       gl.deleteProgram(sky.program);
       gl.deleteProgram(tracker.program);
     },

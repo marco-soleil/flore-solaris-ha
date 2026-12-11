@@ -1,5 +1,7 @@
-import { createSolarScene } from "./scene.js?v=0.1.9";
-import { entityName, normalizeWeather, resolveWeather, weatherEntities } from "./weather.js";
+import { createSolarScene } from "./scene.js?v=0.1.10";
+import { normalizeStructureColor } from "./geometry.js?v=0.1.10";
+import { entityName, normalizeWeather, resolveWeather, weatherEntities } from "./weather.js?v=0.1.10";
+import { FORECAST_MODES, readWeather } from "./forecast.js?v=0.1.10";
 import { bearingLabel, createWindsock, WIND_UNITS } from "./windsock.js";
 import { CardMeasurements, measurementName, measurementStyles } from "./card-measurements.js";
 import { FloreSolarisMeasurementEditor } from "./measurement-editor.js";
@@ -11,7 +13,7 @@ const displayAngle = value => Number.isFinite(value) ? `${format.format(value)}�
 const isTracker = state => state?.attributes?.flore_solaris === true;
 const trackerStates = hass => Object.values(hass?.states ?? {}).filter(isTracker);
 const configuredEntity = hass => Object.values(hass?.states ?? {}).find(isTracker)?.entity_id;
-const CARD_VERSION = "0.1.9";
+const CARD_VERSION = "0.1.10";
 const ANGLE_UNITS = new Set(["", "°", "deg", "degree", "degrees", "rad", "radian", "radians"]);
 const ATMOSPHERE_UNITS = { temperature: "°C", humidity: "%", pressure: "hPa" };
 const DETAIL_UNITS = { voltage: "V", brightness: "", enclosure_temperature: "°C" };
@@ -24,6 +26,7 @@ const TYPES = {
   horizontal: "Axe horizontal",
 };
 const WIND_PREFERENCE = "flore-solaris:wind-unit";
+const FORECAST_PREFERENCE = "flore-solaris:forecast-period";
 const PANEL_TRACKER_PREFERENCE = "flore-solaris:panel-tracker";
 const measurement = (value, unit) => Number.isFinite(value)
   ? [format.format(value), unit].filter(Boolean).join(" ") : "—";
@@ -39,7 +42,8 @@ function updateOptions(select, options, value) {
 }
 
 function weatherOptions(entities, selected) {
-  const options = [["", "Automatique"], ["none", "Désactivée"], ...entities.map(entity => [entity.entity_id, entityName(entity)])];
+  const options = [["", "Automatique"], ["open-meteo", "Open-Meteo"], ["none", "Désactivée"],
+    ...entities.map(entity => [entity.entity_id, entityName(entity)])];
   if (selected && !options.some(([id]) => id === selected)) options.push([selected, selected]);
   return options;
 }
@@ -66,6 +70,7 @@ template.innerHTML = `
     --quiet: var(--secondary-text-color, #4a625d);
     --line: var(--divider-color, #cddbd6);
     --surface: var(--ha-card-background, var(--card-background-color, #fbfcfa));
+    --footer-surface: light-dark(#f3f5f4, #141919);
     --stage: light-dark(#dce7e3, #26352f);
     --selected: light-dark(#214b40, #c0e0d1);
     --selected-ink: light-dark(#fff, #1a3128);
@@ -73,12 +78,15 @@ template.innerHTML = `
     --alarm-bg: light-dark(#ffead9, #513629);
   }
   [hidden] { display: none !important; }
-  ha-card { display: block; overflow: hidden; background: var(--surface); }
+  ha-card { display: block; position: relative; isolation: isolate; overflow: hidden; background: var(--surface); }
+  ha-card[data-night]::after {
+    content: ""; position: absolute; inset: 0; z-index: 4; background: #0004; pointer-events: none;
+  }
+  ha-card[data-night] .tracker-details { position: relative; z-index: 5; background: var(--footer-surface); }
   .freshness { color: var(--alarm); background: var(--alarm-bg); padding: 3px 7px; border-radius: 5px;
     font-weight: 650; font-size: 12px; }
   .stage { position: relative; overflow: hidden; container-type: inline-size; border-block: 1px solid var(--line);
     background: radial-gradient(ellipse at 48% 23%, var(--surface), var(--stage) 85%); }
-  .stage[data-night] { background: radial-gradient(ellipse at 48% 25%, #374857, #1c2834 85%); }
   .tracker-view { display: block; width: 100%; aspect-ratio: 1.76; min-height: 225px; max-height: 510px;
     height: auto; touch-action: pan-y; cursor: grab; }
   .tracker-view:active { cursor: grabbing; }
@@ -138,7 +146,6 @@ template.innerHTML = `
   }
   footer { padding: 12px 18px; }
   .local-weather { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 10px; }
-  .weather-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 12px; }
   .weather-heading p { margin: 0; color: var(--quiet); font-size: 13px; }
   .weather-heading strong { color: var(--primary-text-color); }
   .weather-picker { min-height: 36px; max-width: 100%; padding: 4px 8px; border: 1px solid var(--line);
@@ -153,11 +160,33 @@ template.innerHTML = `
   }
   .tracker-context slot[name="tracker"] { margin-left: auto; }
   .tracker-context:not(:has(> :not([hidden]))), .message-band:not(:has(> :not([hidden]))) { display: none; }
-  .stage > .energy-screen {
-    position: absolute; inset: auto auto 6px 7px; width: clamp(70px, 16cqi, 112px);
-    box-sizing: border-box; padding: 3px 4px; border-radius: 6px; text-align: center;
+  .production-screens {
+    position: absolute; inset: auto auto 6px 7px; display: flex; align-items: end; gap: 4px;
+  }
+  .production-screens .energy-screen {
+    --gauge-width: clamp(70px, 16cqi, 112px);
+    width: var(--gauge-width); box-sizing: border-box; padding: 3px 4px; border-radius: 6px;
+    text-align: center; font-variant-numeric: tabular-nums;
+  }
+  .production-screens .energy-screen[data-total] { width: max-content; min-width: var(--gauge-width); max-width: max(106px, min(160px, 33cqi)); }
+  .energy-screen[data-total] .power-reading { width: calc(var(--gauge-width) - 10px); margin-inline: auto; }
+  .compact-production {
+    display: none; grid-template-columns: minmax(0, auto) max-content max-content; column-gap: 5px;
+    box-sizing: border-box; max-width: min(185px, calc(100cqi - var(--solar-clearance, 12px)));
+    padding: 2px 4px; white-space: nowrap;
+    border: 1px solid #d5edf152; border-radius: 6px; background: #122126eb; color: #e7f2ee;
     font-variant-numeric: tabular-nums;
   }
+  .compact-production > div {
+    display: grid; grid-column: 1 / -1; grid-template-columns: subgrid;
+    align-items: baseline; padding-block: 4px; line-height: 1.2;
+  }
+  .compact-production > div + div { border-top: 1px solid #a9c5cc42; }
+  .compact-production b { color: #b7c8c9; font-size: 9px; font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .compact-production strong { font-size: 11px; text-align: right; }
+  .compact-production span { font-size: 10px; text-align: right; }
+  .energy-channel { margin: 0 0 2px; color: #b7c8c9; font-size: clamp(9px, 2.45cqi, 11px); line-height: 1.15;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .power-gauge { position: relative; }
   .power-gauge[data-unscaled] .power-value { position: static; display: block; }
   .power-gauge svg { width: 100%; height: auto; display: block; }
@@ -169,14 +198,31 @@ template.innerHTML = `
   .energy-screen .energy-reading { margin: 2px 0 0; padding: 2px 0 0; border-top: 1px solid #a9c5cc42; }
   .power-reading[hidden] + .energy-reading { margin: 0; padding: 0; border-top: 0; }
   .energy-reading .energy-value { font-size: clamp(10px, 2.8cqi, 15px); line-height: 1.2; color: #eff7f0; }
-  .stage[data-energy]:not([data-hide-production]) .custom-landscape { inset-block-end: clamp(62px, 8.32cqi + 26px, 85px); }
-  .stage[data-energy]:not([data-hide-production]):has(.production-alert:not([hidden])) .custom-landscape {
-    inset-block-end: clamp(94px, 8.32cqi + 58px, 117px);
+  .stage[data-energy]:not([data-hide-production]) .custom-landscape {
+    inset-block-end: calc(var(--production-height, clamp(75px, 8.32cqi + 36px, 94px)) + var(--production-alert-height, 0px));
   }
+  .stage:has(.production-alert:not([hidden])) { --production-alert-height: 32px; }
   .stage[data-hide-compass] .compass, .stage[data-hide-weather] .wind-screen,
-  .stage[data-hide-production] .energy-screen, .stage[data-hide-solar-times] .solar-times { display: none; }
+  .stage[data-hide-production] .production-screens, .stage[data-hide-solar-times] .solar-times { display: none; }
   @container (max-width: 550px) {
-    .stage > .energy-screen { left: 5px; }
+    .production-screens { left: 5px; }
+  }
+  @container (max-width: 460px) {
+    .production-screens { flex-direction: column; }
+    .stage:has(.production-screens[data-separate]) { --production-height: 154px; }
+  }
+  @container (max-width: 360px) {
+    .production-screens[data-separate] .energy-screen { display: none; }
+    .production-screens[data-separate] .compact-production { display: grid; }
+    .stage:has(.production-screens[data-separate]) { --production-height: 60px; }
+    .stage:not([data-hide-production], [data-hide-solar-times]):has(.production-screens[data-separate]) {
+      &:has(.solar-times:not([hidden])) { --solar-clearance: 152px; }
+      & .stage-tools:has(.solar-times:not([hidden])) { display: grid; justify-items: start; gap: 0; }
+      & .stage-tools:has(.solar-times:not([hidden])) .camera-toggle { margin-inline-start: 24px; }
+      & .solar-times { gap: 2px; padding-inline: 3px; }
+      & .solar-times span + span { padding-left: 3px; }
+      & .stage-tools:has(.solar-times:not([hidden])) ~ .views { bottom: 76px; }
+    }
   }
 
   .stage .tracker-view, .stage[data-wind] .tracker-view, .stage[data-energy] .tracker-view {
@@ -281,14 +327,17 @@ template.innerHTML = `
   .views .tilt { font-size: 15px; }
   .views button:disabled { opacity: .35; cursor: default; }
   .stage[data-no-position] .camera-toggle { display: none; }
-  footer { display: grid; gap: 5px; padding: 8px 10px; background: light-dark(#f3f5f4, #141919); }
+  footer { display: grid; gap: 5px; padding: 8px 10px; background: var(--footer-surface); }
   footer:not(:has(> :not([hidden]))) { display: none; }
   .message-band {
-    display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 3px 8px;
+    position: relative; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 3px 8px;
     padding: 7px 10px; text-align: center; font-size: 12px;
     font-weight: 650; background: light-dark(#e4ece8, #27322f); overflow-wrap: anywhere;
   }
-  .message-band:has(.wifi-status:not([hidden])) { position: relative; min-height: 16px; padding-inline: 31px; }
+  ha-card[data-night] .message-band::after {
+    content: ""; position: absolute; inset: 0; background: rgb(0 0 0 / 14%); pointer-events: none;
+  }
+  .message-band:has(.wifi-status:not([hidden])) { min-height: 16px; padding-inline: 31px; }
   .message { margin: 0; min-width: 0; }
   .message-band[data-color="1"] { background: #c62828; color: #fff; }
   .message-band[data-color="2"] { background: #ffeb3b; color: #17160c; }
@@ -319,9 +368,28 @@ template.innerHTML = `
   }
   .tracker-info .info-level { flex: none; white-space: nowrap; color: light-dark(#1a2724, var(--diagnostic-color)); }
   .tracker-info .info-level:empty { display: none; }
-  .weather-heading p { font-size: inherit; }
+  .weather-heading { display: grid; grid-template-columns: fit-content(45%) auto; justify-content: start; gap: 4px 5px; }
+  .weather-heading p { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: inherit; }
+  .weather-heading .weather-picker { grid-column: 1 / -1; }
+  .weather-forecast {
+    display: grid; grid-template-columns: repeat(6, clamp(27px, 9cqi, 46px)); gap: 1px; min-height: 44px;
+    padding: 0; border: 0; border-radius: 3px; background: none; color: var(--primary-text-color);
+    font: inherit; cursor: pointer;
+  }
+  .forecast-item { display: grid; align-content: start; justify-items: center; line-height: 1.15; white-space: nowrap; }
+  .forecast-time { color: var(--quiet); font-size: clamp(9px, 2.8cqi, 11px); }
+  .weather-forecast[data-period="halfDay"] .forecast-time { font-size: clamp(8px, 2.5cqi, 11px); }
+  .forecast-icon { font-size: clamp(15px, 4.7cqi, 20px); }
+  .forecast-temp { font-size: clamp(9px, 2.8cqi, 11px); font-variant-numeric: tabular-nums; }
+  .forecast-low { color: var(--quiet); font-size: clamp(8px, 2.5cqi, 10px); }
+  .forecast-empty { grid-column: 1 / -1; align-self: center; color: var(--quiet); font-size: 10px; }
+  @container (max-width: 550px) {
+    .weather-heading p { font-size: clamp(9px, 3cqi, 12px); }
+  }
   .wind-origin { margin: 3px 0 0; text-align: center; font-size: 9px; color: #d3ded9; }
   .tracker-details { border-top: 1px solid var(--line); }
+  .forecast-source { margin: 0 0 6px; color: var(--quiet); font-size: 11px; }
+  .forecast-source a { color: var(--primary-text-color); }
   .tracker-details summary {
     display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 34px;
     font-size: 12px; font-weight: 650; cursor: pointer; list-style: none;
@@ -444,7 +512,9 @@ template.innerHTML = `
         </div>
       </section>
     </aside>
-    <section class="energy-screen" aria-label="Production solaire du traqueur" hidden>
+    <div class="production-screens" role="group" aria-label="Production solaire du traqueur" hidden>
+      <section class="energy-screen" aria-label="Production solaire du traqueur">
+        <p class="energy-channel"></p>
       <div class="power-reading">
         <div class="power-gauge" role="meter" aria-label="Puissance instantanée" aria-valuemin="0">
           <svg viewBox="0 0 120 62" fill="none" aria-hidden="true">
@@ -461,11 +531,16 @@ template.innerHTML = `
       <div class="energy-reading" role="group" aria-label="Énergie depuis le lever du soleil">
         <strong class="energy-value"></strong>
       </div>
+      </section>
+      <div class="compact-production">
+        <div role="group"><b aria-hidden="true"></b><strong></strong><span></span></div>
+        <div role="group"><b aria-hidden="true"></b><strong></strong><span></span></div>
+      </div>
       <span class="production-alert" data-severity="2" hidden>
         <span class="diagnostic-symbol" aria-hidden="true">!</span>
         <span class="diagnostic-caption">Production faible</span>
       </span>
-    </section>
+    </div>
     <div class="custom-landscape" aria-label="Vignettes dans le paysage" hidden></div>
     <div class="stage-tools">
       <button class="camera-toggle" type="button" aria-label="Commandes de la caméra"
@@ -473,9 +548,9 @@ template.innerHTML = `
         <span class="camera-icon" aria-hidden="true"></span>
       </button>
       <div class="solar-times" role="group" aria-label="Horaires solaires" hidden>
-        <span data-optional="sunrise" hidden><b aria-hidden="true">☀↗</b> <time data-field="sunrise" aria-label="Lever du soleil"></time></span>
+        <span data-optional="sunrise" hidden><b aria-hidden="true">↗︎</b> <time data-field="sunrise" aria-label="Lever du soleil"></time></span>
         <span data-optional="noon" hidden><b aria-hidden="true">☀</b> <time data-field="noon" aria-label="Midi solaire"></time></span>
-        <span data-optional="sunset" hidden><b aria-hidden="true">☀↘</b> <time data-field="sunset" aria-label="Coucher du soleil"></time></span>
+        <span data-optional="sunset" hidden><b aria-hidden="true">↘︎</b> <time data-field="sunset" aria-label="Coucher du soleil"></time></span>
       </div>
     </div>
     <div id="camera-views" class="views" role="group" aria-label="Angle de vue du traqueur" hidden>
@@ -495,6 +570,7 @@ template.innerHTML = `
       <section class="local-weather" aria-label="Météo locale" hidden>
         <div class="weather-heading">
           <p><strong class="weather-place">Météo locale :</strong> <span class="weather-summary"></span></p>
+          <button type="button" class="weather-forecast" hidden></button>
           <select class="weather-picker" aria-label="Source météo" hidden></select>
         </div>
       </section>
@@ -504,6 +580,7 @@ template.innerHTML = `
     <div class="custom-band" data-band="middle" aria-label="Milieu du bandeau" hidden></div>
     <details class="tracker-details">
       <summary>Détails du traqueur <span aria-hidden="true"></span></summary>
+      <p class="forecast-source" hidden>Données météo · <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Open-Meteo</a></p>
       <p class="details-offline" hidden>Aucune donnée du traqueur disponible.</p>
       <table class="detail-angles" aria-label="Positions du soleil, des panneaux et des vérins" hidden>
         <thead><tr><th></th><th scope="col">Azimut</th><th scope="col">Élévation</th></tr></thead>
@@ -568,6 +645,12 @@ class FloreSolarisCard extends HTMLElement {
     super();
     this.attachShadow({ mode: "open" }).append(template.content.cloneNode(true));
     this._measurements = new CardMeasurements(this.shadowRoot);
+    this._productionScreens = this.shadowRoot.querySelector(".production-screens");
+    const firstGauge = this._productionScreens.querySelector(".energy-screen");
+    const secondGauge = firstGauge.cloneNode(true);
+    this._productionScreens.insertBefore(secondGauge, firstGauge.nextElementSibling);
+    this._energyGauges = [firstGauge, secondGauge];
+    this._compactRows = [...this._productionScreens.querySelectorAll(".compact-production > div")];
     for (const slot of this.shadowRoot.querySelectorAll(".tracker-context slot")) {
       slot.addEventListener("slotchange", () => { slot.hidden = slot.assignedElements().length === 0; });
     }
@@ -607,6 +690,19 @@ class FloreSolarisCard extends HTMLElement {
         localStorage.setItem(`flore-solaris:weather:${this._preferenceEntity ?? ""}`, this._weatherPreference);
       } catch { /* The active selection still works without browser storage. */ }
       this._render(true);
+    });
+    this._forecastStrip = this.shadowRoot.querySelector(".weather-forecast");
+    this._forecastMode = "hourly";
+    try {
+      const saved = localStorage.getItem(FORECAST_PREFERENCE);
+      if (Object.hasOwn(FORECAST_MODES, saved)) this._forecastMode = saved;
+    } catch { /* Forecasts remain available without browser storage. */ }
+    this._forecastStrip.addEventListener("click", () => {
+      const modes = Object.keys(FORECAST_MODES);
+      this._forecastMode = modes[(modes.indexOf(this._forecastMode) + 1) % modes.length];
+      try { localStorage.setItem(FORECAST_PREFERENCE, this._forecastMode); }
+      catch { /* The active selection still works without browser storage. */ }
+      this._refreshForecast();
     });
     const camera = this.shadowRoot.querySelector(".camera-toggle");
     const controls = this.shadowRoot.querySelector(".views");
@@ -654,11 +750,16 @@ class FloreSolarisCard extends HTMLElement {
   connectedCallback() {
     this._windsock = createWindsock(this._windsockCanvas);
     this._freshnessTimer = setInterval(() => this._renderFreshness(), 1000);
+    this._forecastTimer = setInterval(() => this._refreshForecast(), 60_000);
     this._render(true);
+    if (!this._forecastRequest) this._refreshForecast();
   }
 
   disconnectedCallback() {
     clearInterval(this._freshnessTimer);
+    clearInterval(this._forecastTimer);
+    this._forecastContext = null;
+    this._forecastRequest = null;
     this._windsock?.dispose();
     this._windsock = null;
     this._scene?.dispose();
@@ -666,9 +767,10 @@ class FloreSolarisCard extends HTMLElement {
     this._sceneType = null;
   }
 
-  _startScene(driveType, panelCount, panelLayout) {
+  _startScene(driveType, panelCount, panelLayout, structureColor) {
     this._canvas.dataset.panelCount = String(panelCount);
     this._canvas.dataset.panelLayout = panelLayout;
+    this._canvas.dataset.structureColor = structureColor;
     const cameraState = driveType === this._sceneType ? this._scene?.getCamera() : undefined;
     this._scene?.dispose();
     this._scene = null;
@@ -679,7 +781,8 @@ class FloreSolarisCard extends HTMLElement {
         reception: this.shadowRoot.querySelector(".scene-reception"),
         cabinetAlarm: this.shadowRoot.querySelector(".cabinet-alarm"),
         compass: this.shadowRoot.querySelector(".compass"), views: this._views,
-        elevationControls: this.shadowRoot.querySelectorAll("[data-tilt]"), driveType, panelCount, panelLayout, cameraState,
+        elevationControls: this.shadowRoot.querySelectorAll("[data-tilt]"),
+        driveType, panelCount, panelLayout, cameraState, structureColor,
       });
     } catch (error) {
       console.error("Flore Solaris", error);
@@ -716,15 +819,82 @@ class FloreSolarisCard extends HTMLElement {
 
   _renderWeather(source, weather, showPicker) {
     const root = this.shadowRoot;
-    root.querySelector(".local-weather").hidden = !weather && !showPicker;
+    root.querySelector(".local-weather").hidden = !weather && !showPicker && !this._forecast?.entries.length;
     const registryEntry = this._hass?.entities?.[source?.entity_id];
     const station = registryEntry?.platform === "meteo_france" ? source?.attributes.friendly_name : "";
     const place = [source?.attributes.location_name, source?.attributes.city, station]
       .find(value => typeof value === "string" && value.trim());
     root.querySelector(".weather-place").textContent = `${place?.trim() || "Météo locale"} :`;
-    root.querySelector(".weather-summary").textContent = source
-      ? weather?.label ?? "Indisponible"
-      : this._weatherPicker.value === "none" ? "Désactivée" : "Choisis la source météo du site.";
+    root.querySelector(".weather-summary").textContent = weather?.label
+      ?? (this._weatherPicker.value === "none" ? "Désactivée" : "Indisponible");
+    const summary = root.querySelector(".weather-heading p");
+    summary.title = summary.textContent.trim();
+    root.querySelector(".forecast-source").hidden = !this._forecast?.openMeteo;
+    this._renderForecast();
+  }
+
+  _syncForecast(choice, source, connected) {
+    const weather = source && !["unknown", "unavailable"].includes(source.state) ? source : undefined;
+    const { latitude, longitude, time_zone: timeZone } = this._hass.config ?? {};
+    const key = JSON.stringify([choice, weather?.entity_id, weather?.attributes.supported_features, latitude, longitude, timeZone, connected]);
+    if (this._forecastContext?.key === key) return;
+    this._forecastContext = { key, source: weather, enabled: choice !== "none" && connected };
+    this._forecastRequest = null;
+    this._forecast = null;
+    this._refreshForecast();
+  }
+
+  async _refreshForecast() {
+    if (!this.isConnected || !this._forecastContext?.enabled) return;
+    const mode = this._forecastMode;
+    const context = this._forecastContext;
+    const request = readWeather(this._hass, context.source, mode);
+    this._forecastRequest = request;
+    let data;
+    try { data = await request; }
+    catch { data = { entries: [] }; }
+    if (!this.isConnected || this._forecastRequest !== request) return;
+    this._forecast = { ...data, mode };
+    this._render();
+  }
+
+  _renderForecast() {
+    const strip = this._forecastStrip;
+    const mode = this._forecast?.mode ?? this._forecastMode;
+    const entries = this._forecast?.entries ?? [];
+    strip.hidden = !this._forecast;
+    const signature = JSON.stringify([mode, entries]);
+    if (signature === this._forecastSignature) return;
+    this._forecastSignature = signature;
+    strip.dataset.period = mode === "twice_daily" ? "halfDay" : mode;
+    strip.title = `${FORECAST_MODES[mode]} · Cliquer pour changer de période`;
+    strip.setAttribute("aria-label", strip.title);
+    if (!entries.length) {
+      const empty = document.createElement("span");
+      empty.className = "forecast-empty";
+      empty.textContent = "Prévisions indisponibles";
+      strip.replaceChildren(empty);
+      return;
+    }
+    strip.replaceChildren(...entries.map(entry => {
+      const tile = document.createElement("span");
+      tile.className = "forecast-item";
+      const time = entry.part ? `${entry.time} ${entry.part === "Jour" ? "☀︎" : "☾"}` : entry.time;
+      const fields = [
+        ["forecast-time", time, entry.part && `${entry.time} ${entry.part.toLowerCase()}`],
+        ["forecast-icon", entry.icon, entry.condition],
+        ["forecast-temp", entry.temperature], ["forecast-low", entry.low],
+      ];
+      for (const [className, value, title] of fields) {
+        if (!value) continue;
+        const cell = document.createElement("span");
+        cell.className = className;
+        cell.textContent = value;
+        if (title) cell.title = title;
+        tile.append(cell);
+      }
+      return tile;
+    }));
   }
 
   _renderFreshness() {
@@ -767,7 +937,7 @@ class FloreSolarisCard extends HTMLElement {
       const value = Number.isFinite(speed) ? formatSpeed(speed) : "—";
       button.textContent = value;
       button.disabled = !Number.isFinite(speed);
-      const source = wind.fromWeather ? "Météo Home Assistant. " : "";
+      const source = wind.source ? `${wind.source}. ` : "";
       button.title = `${source}Changer d’unité de vitesse`;
       button.setAttribute("aria-label", `Vent ${value}. ${source}Changer d’unité`);
     }
@@ -782,8 +952,8 @@ class FloreSolarisCard extends HTMLElement {
     const speed = Number.isFinite(local) ? local : weather?.windKmh;
     const bearing = weather?.windBearing;
     const hasWind = Number.isFinite(speed) || Number.isFinite(bearing);
-    const fromWeather = local === null && Number.isFinite(speed);
-    this._wind = { speed, fromWeather, peak: attributes?.wind_peak };
+    const source = weather?.openMeteo ? "Open-Meteo" : "Météo Home Assistant";
+    this._wind = { speed, source: local === null && Number.isFinite(speed) ? source : "", peak: attributes?.wind_peak };
     for (const [field, unit] of Object.entries(ATMOSPHERE_UNITS)) {
       const localValue = attributes?.[field];
       const value = Number.isFinite(localValue) ? localValue : weather?.[field];
@@ -793,7 +963,9 @@ class FloreSolarisCard extends HTMLElement {
     const atmosphere = root.querySelector(".atmosphere");
     atmosphere.hidden = !atmosphere.querySelector("[data-optional]:not([hidden])");
     root.querySelector(".wind-screen").hidden = !hasWind && atmosphere.hidden;
-    root.querySelector(".wind-origin").hidden = Boolean(attributes) || !weather || (!hasWind && atmosphere.hidden);
+    const windOrigin = root.querySelector(".wind-origin");
+    windOrigin.hidden = Boolean(attributes) || !weather || (!hasWind && atmosphere.hidden);
+    windOrigin.textContent = weather?.openMeteo ? "Open-Meteo" : "Météo HA";
     this._stage.toggleAttribute("data-wind", hasWind || !atmosphere.hidden);
     root.querySelector(".wind-display").hidden = !Number.isFinite(speed);
     this._windsockCanvas.hidden = !Number.isFinite(speed);
@@ -805,12 +977,36 @@ class FloreSolarisCard extends HTMLElement {
     }
     this._renderWindValues();
 
-    const energy = attributes?.energy;
-    root.querySelector(".energy-screen").hidden = !energy;
-    this._stage.toggleAttribute("data-energy", Boolean(energy));
-    if (energy) {
-      const meter = root.querySelector(".power-gauge");
-      root.querySelector(".power-reading").hidden = !Number.isFinite(energy.power);
+    this._renderProduction(attributes?.energy);
+  }
+
+  _renderProduction(energy) {
+    const signature = JSON.stringify(energy ?? null);
+    if (signature === this._productionSignature) return;
+    this._productionSignature = signature;
+    const channels = energy?.channels ?? (energy ? [energy] : []);
+    const total = channels.length === 2 && energy.layout === "total";
+    const add = field => channels.every(channel => Number.isFinite(channel[field]))
+      ? channels[0][field] + channels[1][field] : null;
+    const readings = total ? [{
+      label: energy.total_name, power: add("power"), energy: add("energy"), peak_power: add("peak_power"),
+      daily: channels.every(channel => channel.daily),
+    }] : channels;
+    this._productionScreens.hidden = !readings.length;
+    this._productionScreens.toggleAttribute("data-separate", readings.length === 2);
+    this._stage.toggleAttribute("data-energy", Boolean(readings.length));
+    for (const [index, screen] of this._energyGauges.entries()) {
+      const energy = readings[index];
+      screen.hidden = !energy;
+      if (!energy) continue;
+      screen.toggleAttribute("data-total", total);
+      const label = energy.label || `Canal ${energy.channel ?? index + 1}`;
+      const caption = screen.querySelector(".energy-channel");
+      caption.textContent = label;
+      caption.title = label;
+      screen.setAttribute("aria-label", label);
+      const meter = screen.querySelector(".power-gauge");
+      screen.querySelector(".power-reading").hidden = !Number.isFinite(energy.power) && !total && readings.length === 1;
       const power = measurement(energy.power, "W");
       const powerValue = meter.querySelector(".power-value");
       powerValue.textContent = power;
@@ -829,8 +1025,16 @@ class FloreSolarisCard extends HTMLElement {
       } else {
         for (const attribute of ["role", "aria-valuemax", "aria-valuenow", "aria-valuetext"]) meter.removeAttribute(attribute);
       }
-      root.querySelector(".energy-value").textContent = energy.daily && Number.isFinite(energy.energy)
+      const dailyEnergy = energy.daily && Number.isFinite(energy.energy)
         ? `${energyFormat.format(energy.energy)} kWh` : "—";
+      screen.querySelector(".energy-value").textContent = dailyEnergy;
+      const row = this._compactRows[index];
+      const rowLabel = row.querySelector("b");
+      row.setAttribute("aria-label", label);
+      rowLabel.textContent = label;
+      rowLabel.title = label;
+      row.querySelector("strong").textContent = power;
+      row.querySelector("span").textContent = dailyEnergy;
     }
   }
 
@@ -945,13 +1149,15 @@ class FloreSolarisCard extends HTMLElement {
     const sources = weatherEntities(this._hass);
     const choice = this._weatherChoice(entity);
     const source = resolveWeather(this._hass, choice, sources);
+    this._syncForecast(choice, source, connected);
     const showPicker = this._config.weather_picker && (sources.length > 1 || (sources.length > 0 && Boolean(choice)));
     this._weatherPicker.hidden = !showPicker;
     if (showPicker) updateOptions(this._weatherPicker, weatherOptions(sources, choice), choice);
     const poseChanged = force || !this._hasRendered || state !== this._previousState
       || azimuthState !== this._azimuthState || elevationState !== this._elevationState
       || connected !== this._connected || latitude !== this._latitude || longitude !== this._longitude;
-    const weatherChanged = force || source !== this._previousWeather || showPicker !== this._showWeatherPicker;
+    const weatherChanged = force || source !== this._previousWeather || showPicker !== this._showWeatherPicker
+      || this._forecast !== this._previousForecast;
     if (!poseChanged && !weatherChanged) return;
     this._hasRendered = true;
     this._previousState = state;
@@ -959,6 +1165,7 @@ class FloreSolarisCard extends HTMLElement {
     this._elevationState = elevationState;
     this._connected = connected;
     this._previousWeather = source;
+    this._previousForecast = this._forecast;
     this._showWeatherPicker = showPicker;
     this._latitude = latitude;
     this._longitude = longitude;
@@ -1018,12 +1225,14 @@ class FloreSolarisCard extends HTMLElement {
     const layout = this._config.panel_layout;
     const panelLayout = ["horizontal", "vertical"].includes(layout)
       ? layout : driveType === "combined" ? "horizontal" : "vertical";
+    const structureColor = normalizeStructureColor(this._config.structure_color);
     const geometryChanged = this.isConnected && (
       this._sceneType !== driveType
       || Number(this._canvas.dataset.panelCount) !== panelCount
       || this._canvas.dataset.panelLayout !== panelLayout
+      || this._canvas.dataset.structureColor !== structureColor
     );
-    if (geometryChanged) this._startScene(driveType, panelCount, panelLayout);
+    if (geometryChanged) this._startScene(driveType, panelCount, panelLayout, structureColor);
     const reset = geometryChanged || this._stage.hasAttribute("data-offline") || this._shownEntity !== entity;
     this._stage.toggleAttribute("data-offline", !available);
     this._stage.toggleAttribute("data-no-position", !hasPosition);
@@ -1042,14 +1251,20 @@ class FloreSolarisCard extends HTMLElement {
     const azimuth = hasPosition ? attributes.sun_azimuth : null;
     const elevation = hasPosition ? attributes.sun_elevation : null;
     const hasSun = Number.isFinite(azimuth) && Number.isFinite(elevation);
-    this._stage.toggleAttribute("data-night", hasSun && elevation <= 0);
-    const weather = normalizeWeather(source);
+    root.querySelector("ha-card").toggleAttribute("data-night", hasSun && elevation <= 0);
+    const nativeWeather = normalizeWeather(source);
+    const modelWeather = nativeWeather ? null : normalizeWeather(this._forecast?.fallback);
+    const weather = nativeWeather ?? (modelWeather && { ...modelWeather, openMeteo: true });
     this._renderWeather(source, weather, showPicker);
     const live = available || (connected && basis?.position_from_card) ? attributes : null;
     root.querySelector(".details-offline").hidden = !entity || Boolean(live);
     this._renderInstruments(live, weather);
     this._renderDetails(live, hasPosition);
-    if (weatherChanged || geometryChanged) this._scene?.setWeather(weather);
+    if (weatherChanged || geometryChanged) {
+      const weatherSignature = JSON.stringify(weather);
+      if (geometryChanged || weatherSignature !== this._sceneWeatherSignature) this._scene?.setWeather(weather);
+      this._sceneWeatherSignature = weatherSignature;
+    }
     if (hasPosition && (poseChanged || geometryChanged)) {
       const cabinetAlerts = available
         ? CABINET_FIELDS.filter(field => attributes.cabinet_alerts?.includes(field)) : [];
@@ -1102,11 +1317,13 @@ class FloreSolarisCardEditor extends HTMLElement {
           </div>
         </details>
         <label>Météo locale<select class="weather"></select></label>
+        <label>Couleur de la structure <input class="structure-color" type="color"></label>
       </div>
       <flore-solaris-measurement-editor></flore-solaris-measurement-editor>`;
     const root = this.shadowRoot;
     this._select = root.querySelector(".tracker");
     this._weatherSelect = root.querySelector(".weather");
+    this._structureColor = root.querySelector(".structure-color");
     this._name = root.querySelector(".name");
     this._panelCount = root.querySelector(".panel-count");
     this._panelLayout = root.querySelector(".panel-layout");
@@ -1116,6 +1333,7 @@ class FloreSolarisCardEditor extends HTMLElement {
     this._measurements = root.querySelector("flore-solaris-measurement-editor");
     this._select.addEventListener("change", () => this._change({ entity: this._select.value }));
     this._weatherSelect.addEventListener("change", () => this._change({ weather_entity: this._weatherSelect.value }));
+    this._structureColor.addEventListener("change", () => this._change({ structure_color: this._structureColor.value }));
     this._name.addEventListener("change", () => this._change({ name: this._name.value.trim() }));
     this._panelCount.addEventListener("change", () => this._change({
       panel_count: this._panelCount.value ? Number(this._panelCount.value) : null,
@@ -1166,6 +1384,7 @@ class FloreSolarisCardEditor extends HTMLElement {
     if (this.shadowRoot.activeElement !== this._name) this._name.value = this._config?.name ?? "";
     this._panelCount.value = this._config?.panel_count ?? "";
     this._panelLayout.value = this._config?.panel_layout ?? "";
+    this._structureColor.value = normalizeStructureColor(this._config?.structure_color);
     const choice = this._config?.weather_entity || "";
     updateOptions(this._weatherSelect, weatherOptions(weatherEntities(this._hass), choice), choice);
     const selected = this._hass?.states[current || configuredEntity(this._hass)];

@@ -22,7 +22,7 @@ Ouvre **Flore Solaris** dans le menu latéral après la première configuration.
 
 ### Personnaliser les mesures
 
-Dans l’éditeur de la carte, clique sur **Ajouter une mesure**. Sélectionne une entité dans la liste par appareil ou recherche-la par son nom. Choisis l’affichage dans une vignette du paysage, en ligne ou en colonne dans le bandeau. La grille **Position** détermine son emplacement. Tu peux ajouter une mesure à une vignette existante ou créer une nouvelle vignette. Les mesures d’une même vignette se déplacent ensemble. Les réglages sont enregistrés avec chaque carte. Dans le même éditeur, tu peux nommer le traqueur et choisir de 1 à 9 panneaux, en portrait ou en paysage.
+Dans l’éditeur de la carte, clique sur **Ajouter une mesure**. Sélectionne une entité dans la liste par appareil ou recherche-la par son nom. Choisis l’affichage dans une vignette du paysage, en ligne ou en colonne dans le bandeau. La grille **Position** détermine son emplacement. Tu peux ajouter une mesure à une vignette existante ou créer une nouvelle vignette. Les mesures d’une même vignette se déplacent ensemble. Les réglages sont enregistrés avec chaque carte. Dans le même éditeur, tu peux nommer le traqueur et choisir de 1 à 9 panneaux, en portrait ou en paysage, ainsi que régler la couleur de la structure.
 
 Si l’IP a été ajoutée pour utiliser les mesures Home Assistant, la carte affiche les mesures que tu sélectionnes. Pour animer le panneau, ouvre **Position du panneau**, choisis les sources d’azimut et d’inclinaison et indique la mécanique.
 
@@ -38,11 +38,11 @@ Fais glisser la scène pour tourner autour du traqueur. L’icône de caméra ou
 
 Le ciel et l’éclairage du paysage suivent la hauteur du soleil. La position de la Lune est estimée à partir du lieu configuré dans Home Assistant et de l’heure du navigateur.
 
-Les conditions d’une entité météo de Home Assistant modifient le ciel et donnent la direction du vent. La manche à air reflète la vitesse du vent mesurée par le traqueur ou fournie par la météo HA. Clique sur la vitesse pour changer d’unité. Choisis la source météo du site dans la page Flore Solaris ou dans l’éditeur de la carte.
+Les conditions météo modifient le ciel et donnent la direction du vent. La carte utilise l’entité météo de Home Assistant et complète les prévisions avec Open-Meteo selon les données disponibles. Sans entité météo, Open-Meteo utilise le lieu configuré dans HA. Clique sur la rangée de prévisions pour alterner six heures, six demi-journées et six jours. Le navigateur mémorise la période. La manche à air reflète la vitesse du vent mesurée par le traqueur ou fournie par la météo HA. Clique sur la vitesse pour changer d’unité. Choisis la source météo du site dans la page Flore Solaris ou dans l’éditeur de la carte.
 
-Dans **Paramètres → Appareils et services → Flore Solaris**, ouvre les options du traqueur, rubrique **Puissance et énergie**. Renseigne la puissance crête totale des panneaux en Wc pour régler la jauge. Le JSY fournit par défaut les W et les kWh du jour du canal 1. Tu peux aussi choisir le canal 2.
+Dans **Paramètres → Appareils et services → Flore Solaris**, ouvre les options du traqueur, rubrique **Puissance et énergie**. Renseigne la puissance crête en Wc pour régler la jauge. Le JSY fournit par défaut les W et les kWh du jour du canal 1. Tu peux choisir le canal 2 ou afficher les deux, avec les noms définis sur le traqueur. Dans **Affichage des deux canaux**, choisis deux jauges ou un total. En format XS, les canaux séparés partagent un cartouche compact.
 
-Pour un Shelly, un micro-onduleur ou un traqueur tiers, sélectionne les capteurs de puissance et d’énergie cumulée. Le cumul depuis le lever du soleil est calculé d’après l’historique des compteurs et le lieu configuré dans Home Assistant. Si l’index au lever manque, la carte affiche un tiret pour les kWh. Sélectionne des circuits distincts pour additionner leurs mesures.
+Pour un Shelly, un micro-onduleur ou un traqueur tiers, sélectionne les capteurs de puissance et d’énergie cumulée. Le cumul depuis le lever du soleil est calculé d’après l’historique des compteurs et le lieu configuré dans Home Assistant. Si l’index au lever manque, la carte affiche un tiret pour les kWh. Configure les capteurs d’un deuxième circuit dans **Deuxième circuit**. Les deux circuits peuvent être affichés séparément ou additionnés. Pour les capteurs HA, **Nom du total** permet de remplacer « Total c1+c2 ».
 
 Sous **Détails du traqueur → Afficher les cartouches**, coche les blocs à afficher dans la scène.
 
@@ -50,7 +50,7 @@ Le dernier traqueur choisi dans la page Flore Solaris est mémorisé par le navi
 
 En suivi d’azimut à plat, la carte affiche la mesure et le seuil du mode nuage dans l’unité utilisée par le traqueur. Sur une carte étroite, le libellé **Seuil** garde les deux mesures sur une ligne.
 
-Le bandeau reprend le message et la couleur de l’ESP. **Détails du traqueur** affiche les angles, les horaires solaires, les mesures disponibles, le niveau Wi-Fi et l’adresse locale. Un défaut Hall repère les butées de l’axe concerné. Si une alerte concerne le coffret, son voyant s’allume et la caméra se tourne vers lui. Le symbole Wi-Fi se barre si la liaison au traqueur est interrompue.
+Le bandeau reprend le message et la couleur de l’ESP. La nuit, un voile atténue la carte et un peu plus le bandeau. Les détails gardent leur luminosité. **Détails du traqueur** affiche les angles, les horaires solaires, les mesures disponibles, le niveau Wi-Fi et l’adresse locale. Un défaut Hall repère les butées de l’axe concerné. Si une alerte concerne le coffret, son voyant s’allume et la caméra se tourne vers lui. Le symbole Wi-Fi se barre si la liaison au traqueur est interrompue.
 
 La scène affiche les mécaniques à axes séparés et à axes combinés de type Eco-Worthy. En cas de perte des données, la carte indique le temps écoulé depuis la dernière position reçue. Le rendu utilise WebGL.
 

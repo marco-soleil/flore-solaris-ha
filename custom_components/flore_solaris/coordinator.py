@@ -1,5 +1,6 @@
 """Poll each tracker once, regardless of the number of open dashboards."""
 
+from asyncio import Task
 from datetime import timedelta
 import logging
 from time import monotonic, time
@@ -67,6 +68,8 @@ class TrackerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._next_info_refresh = 0.0
         self._cloud_diagnostic: dict[str, Any] = {}
         self._next_cloud_diagnostic_refresh = 0.0
+        self._cloud_diagnostic_task: Task[None] | None = None
+        entry.async_on_unload(self._cancel_cloud_diagnostic)
         self._battery_low_since: float | None = None
 
     async def _read_solar(self, live: dict[str, Any], now: float) -> None:
@@ -93,18 +96,31 @@ class TrackerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self._next_info_refresh = now + INFO_REFRESH_SECONDS
         self._info_level = level
 
-    async def _read_cloud_diagnostic(self, message: str, now: float) -> None:
+    def _cancel_cloud_diagnostic(self) -> None:
+        if self._cloud_diagnostic_task is not None:
+            self._cloud_diagnostic_task.cancel()
+            self._cloud_diagnostic_task = None
+
+    def _schedule_cloud_diagnostic(self, message: str, now: float) -> None:
         if not optimized_cloud_active(message):
+            self._cancel_cloud_diagnostic()
             self._cloud_diagnostic = {}
             self._next_cloud_diagnostic_refresh = 0.0
-        elif now >= self._next_cloud_diagnostic_refresh:
-            try:
-                self._cloud_diagnostic = await self.client.read_diagnostic()
-            except TrackerError:
-                self._cloud_diagnostic = {}
-                self._next_cloud_diagnostic_refresh = now + CONFIG_REFRESH_SECONDS
-            else:
-                self._next_cloud_diagnostic_refresh = now + CLOUD_DIAGNOSTIC_REFRESH_SECONDS
+        elif now >= self._next_cloud_diagnostic_refresh and (
+            self._cloud_diagnostic_task is None or self._cloud_diagnostic_task.done()
+        ):
+            self._cloud_diagnostic_task = self.hass.async_create_background_task(
+                self._async_read_cloud_diagnostic(), "flore_solaris cloud diagnostic"
+            )
+
+    async def _async_read_cloud_diagnostic(self) -> None:
+        try:
+            self._cloud_diagnostic = await self.client.read_diagnostic()
+        except TrackerError:
+            self._cloud_diagnostic = {}
+            self._next_cloud_diagnostic_refresh = monotonic() + CONFIG_REFRESH_SECONDS
+        else:
+            self._next_cloud_diagnostic_refresh = monotonic() + CLOUD_DIAGNOSTIC_REFRESH_SECONDS
 
     def _cabinet_alerts(self, snapshot: dict[str, Any], sensors: dict[str, Any], now: float) -> list[str]:
         alerts = []
@@ -145,7 +161,7 @@ class TrackerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             now = monotonic()
             await self._read_solar(live, now)
             await self._read_information(snapshot["info_level"] or 0, now)
-            await self._read_cloud_diagnostic(snapshot["message"], now)
+            self._schedule_cloud_diagnostic(snapshot["message"], now)
             cabinet_alerts = self._cabinet_alerts(snapshot, self.configuration[1], now)
             if not snapshot["wind_source"]:
                 self._wind_peak = None
@@ -169,7 +185,7 @@ class TrackerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 "cabinet_alerts": cabinet_alerts,
                 "cabinet_severity": cabinet_severity(cabinet_alerts, self._information),
                 "wind_peak": self._wind_peak,
-                "energy": self._energy.read(entity_ids, live),
+                "energy": self._energy.read(entity_ids, live, self.configuration[1]),
             }
         except TrackerAuthError as err:
             raise ConfigEntryAuthFailed(str(err)) from err

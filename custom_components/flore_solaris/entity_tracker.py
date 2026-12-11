@@ -43,6 +43,7 @@ from .const import (
     CONF_ADDRESS,
     CONF_ELEVATION_REFERENCE,
     CONF_ENERGY_ENTITIES,
+    CONF_ENERGY_ENTITIES_2,
     CONF_ENERGY_SOURCE,
     CONF_ENTITIES,
     CONF_TRACKER_AZIMUTH,
@@ -142,7 +143,7 @@ class EntityTrackerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         ]
         if positions:
             self._subscriptions.append(async_track_state_report_event(self.hass, positions, self._async_state_changed))
-        if self._energy_ids[CONF_ENERGY_ENTITIES] and self._options.get(CONF_ENERGY_SOURCE) != "none":
+        if (self._energy_ids[CONF_ENERGY_ENTITIES] or self._energy_ids[CONF_ENERGY_ENTITIES_2]) and self._options.get(CONF_ENERGY_SOURCE) != "none":
             self._subscriptions.append(async_track_time_interval(self.hass, self._async_energy_tick, timedelta(minutes=1)))
         self._async_publish()
 

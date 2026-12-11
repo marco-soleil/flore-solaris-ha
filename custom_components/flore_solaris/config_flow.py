@@ -21,6 +21,15 @@ from .const import (
     CONF_ENERGY_SOURCE,
     CONF_ENTITIES,
     CONF_PEAK_POWER,
+    CONF_PEAK_POWER_2,
+    CONF_POWER_ENTITIES,
+    CONF_POWER_ENTITIES_2,
+    CONF_ENERGY_ENTITIES,
+    CONF_ENERGY_ENTITIES_2,
+    CONF_ENERGY_NAME,
+    CONF_ENERGY_NAME_2,
+    CONF_PRODUCTION_LAYOUT,
+    CONF_TOTAL_NAME,
     CONF_TRACKER_AZIMUTH,
     CONF_TRACKER_ELEVATION,
     CONF_TRACKING_TYPE,
@@ -342,9 +351,15 @@ class FloreSolarisOptionsFlow(config_entries.OptionsFlowWithReload):
         options = self.config_entry.options
         errors: dict[str, str] = {}
         if user_input is not None:
+            user_input = {**user_input, **user_input.get("second_circuit", {}), **user_input.get("display", {})}
             selected = {CONF_ENERGY_SOURCE: user_input[CONF_ENERGY_SOURCE]}
-            if CONF_PEAK_POWER in user_input:
-                selected[CONF_PEAK_POWER] = user_input[CONF_PEAK_POWER]
+            for field in (CONF_PEAK_POWER, CONF_PEAK_POWER_2):
+                if field in user_input:
+                    selected[field] = user_input[field]
+            for field in (CONF_ENERGY_NAME, CONF_ENERGY_NAME_2, CONF_TOTAL_NAME):
+                if value := user_input.get(field, "").strip():
+                    selected[field] = value
+            selected[CONF_PRODUCTION_LAYOUT] = user_input.get(CONF_PRODUCTION_LAYOUT, "separate")
             for field in ENERGY_FIELDS:
                 references = []
                 for reference in user_input.get(field, ()):
@@ -355,8 +370,13 @@ class FloreSolarisOptionsFlow(config_entries.OptionsFlowWithReload):
                     elif entity_id and self.hass.states.get(entity_id):
                         references.append(entity_id)
                     else:
-                        errors[field] = "unknown_input"
+                        errors["base"] = "unknown_input"
                 selected[field] = list(dict.fromkeys(references))
+            for first, second in (
+                (CONF_POWER_ENTITIES, CONF_POWER_ENTITIES_2), (CONF_ENERGY_ENTITIES, CONF_ENERGY_ENTITIES_2)
+            ):
+                if set(selected[first]) & set(selected[second]):
+                    errors["base"] = "duplicate_meter"
             if not errors:
                 return self.async_create_entry(title="", data=selected)
             suggested = user_input
@@ -368,18 +388,41 @@ class FloreSolarisOptionsFlow(config_entries.OptionsFlowWithReload):
                     for field, entities in resolve_energy_entities(registry, options).items()
                 },
             }
-            if CONF_PEAK_POWER in options:
-                suggested[CONF_PEAK_POWER] = options[CONF_PEAK_POWER]
+            suggested.update({field: options[field] for field in (
+                CONF_PEAK_POWER, CONF_PEAK_POWER_2, CONF_ENERGY_NAME, CONF_ENERGY_NAME_2,
+                CONF_PRODUCTION_LAYOUT, CONF_TOTAL_NAME,
+            ) if field in options})
 
-        mode = ["auto", "jsy_2", "entities", "none"]
+        mode = ["auto", "jsy_2", "jsy_both", "entities", "none"]
         if CONF_ENTITIES in self.config_entry.data:
             mode = ["auto", "entities", "none"]
-        schema = vol.Schema({
-            vol.Required(CONF_ENERGY_SOURCE, default="auto"): SelectSelector({
+        peak_power = NumberSelector({"min": 1, "step": 1, "mode": "box", "unit_of_measurement": "Wc"})
+        second = probatio.Schema({
+            probatio.Optional(CONF_PEAK_POWER_2): peak_power,
+            probatio.Optional(CONF_ENERGY_NAME_2): TextSelector(),
+            probatio.Optional(CONF_POWER_ENTITIES_2): METER_ENTITIES,
+            probatio.Optional(CONF_ENERGY_ENTITIES_2): METER_ENTITIES,
+        })
+        display = probatio.Schema({
+            probatio.Required(CONF_PRODUCTION_LAYOUT, default="separate"): SelectSelector({
+                "options": ["separate", "total"], "translation_key": "production_layout",
+            }),
+            probatio.Optional(CONF_TOTAL_NAME): TextSelector(),
+        })
+        schema = probatio.Schema({
+            probatio.Required(CONF_ENERGY_SOURCE, default="auto"): SelectSelector({
                 "options": mode, "translation_key": "energy_source",
             }),
-            vol.Optional(CONF_PEAK_POWER): NumberSelector({"min": 1, "step": 1, "mode": "box", "unit_of_measurement": "Wc"}),
-            **{vol.Optional(field): METER_ENTITIES for field in ENERGY_FIELDS},
+            probatio.Optional(CONF_PEAK_POWER): peak_power,
+            probatio.Optional(CONF_ENERGY_NAME): TextSelector(),
+            probatio.Optional(CONF_POWER_ENTITIES): METER_ENTITIES,
+            probatio.Optional(CONF_ENERGY_ENTITIES): METER_ENTITIES,
+            probatio.Optional("second_circuit"): section(
+                self.add_suggested_values_to_schema(second, suggested), {"collapsed": True}
+            ),
+            probatio.Optional("display"): section(
+                self.add_suggested_values_to_schema(display, suggested), {"collapsed": True}
+            ),
         })
         return self.async_show_form(
             step_id="init",
