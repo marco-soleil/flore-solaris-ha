@@ -1,13 +1,13 @@
-import { createSolarScene } from "./scene.js?v=0.1.12";
-import { normalizeStructureColor } from "./geometry.js?v=0.1.12";
-import { entityName, normalizeWeather, resolveWeather, weatherEntities } from "./weather.js?v=0.1.12";
-import { FORECAST_MODES, readWeather } from "./forecast.js?v=0.1.12";
-import { bearingLabel, createWindsock, WIND_UNITS } from "./windsock.js?v=0.1.12";
+import { createSolarScene } from "./scene.js?v=0.1.13";
+import { normalizeStructureColor } from "./geometry.js?v=0.1.13";
+import { entityName, normalizeWeather, resolveWeather, weatherEntities } from "./weather.js?v=0.1.13";
+import { FORECAST_MODES, readWeather } from "./forecast.js?v=0.1.13";
+import { bearingLabel, createWindsock, WIND_UNITS } from "./windsock.js?v=0.1.13";
 import {
   addPositionGrid, CardMeasurements, measurementName, measurementStyles, POSITION_LABELS, positionGridStyles,
-} from "./card-measurements.js?v=0.1.12";
-import { FloreSolarisMeasurementEditor } from "./measurement-editor.js?v=0.1.12";
-import { placeOverlay } from "./overlay-layout.js?v=0.1.12";
+} from "./card-measurements.js?v=0.1.13";
+import { FloreSolarisMeasurementEditor } from "./measurement-editor.js?v=0.1.13";
+import { placeOverlay } from "./overlay-layout.js?v=0.1.13";
 
 const format = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 2 });
 const energyFormat = new Intl.NumberFormat("fr-FR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
@@ -16,7 +16,7 @@ const displayAngle = value => Number.isFinite(value) ? `${format.format(value)}�
 const isTracker = state => state?.attributes?.flore_solaris === true;
 const trackerStates = hass => Object.values(hass?.states ?? {}).filter(isTracker);
 const configuredEntity = hass => Object.values(hass?.states ?? {}).find(isTracker)?.entity_id;
-const CARD_VERSION = "0.1.12";
+const CARD_VERSION = "0.1.13";
 const ANGLE_UNITS = new Set(["", "°", "deg", "degree", "degrees", "rad", "radian", "radians"]);
 const ATMOSPHERE_UNITS = { temperature: "°C", humidity: "%", pressure: "hPa" };
 const DETAIL_UNITS = { voltage: "V", brightness: "", enclosure_temperature: "°C" };
@@ -380,8 +380,11 @@ template.innerHTML = `
   .weather-reference .atmosphere, .weather-tracker .atmosphere {
     display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; padding: 0; margin: 0; border: 0;
   }
-  .weather-tracker:not(:has(.wind-screen:not([hidden]))) { display: none; }
+  .weather-tracker:not(:has(:is(.wind-screen, .atmosphere):not([hidden]))) { display: none; }
   .local-weather:not([hidden]) + .weather-tracker:not(:empty) { border-top: 1px solid var(--line); padding-top: 3px; }
+  .instruments .wind-screen, .instruments .compass { box-sizing: border-box; width: 100%; }
+  .weather-tracker { flex-wrap: wrap; align-items: center; gap: 2px 9px; }
+  .weather-tracker:has(:is(.wind-screen, .atmosphere):not([hidden])) { display: flex; }
   .weather-tracker .wind-screen {
     display: flex; flex-wrap: wrap; align-items: center; gap: 1px 6px; padding: 0;
     background: none; border: 0; color: var(--primary-text-color);
@@ -672,10 +675,16 @@ template.innerHTML = `
         <label><input type="checkbox" data-overlay="production" checked> Production</label>
         <label><input type="checkbox" data-overlay="solar-times" checked> Horaires solaires</label>
       </fieldset>
+      <label class="tracker-weather-position">Cartouche Vent
+        <select class="wind-position">
+          <option value="scene">Dans le paysage</option>
+          <option value="footer">Dans le bandeau</option>
+        </select>
+      </label>
       <label class="tracker-weather-position">Mesures météo du traqueur
         <select>
-          <option value="summary">Dans le bandeau météo</option>
-          <option value="wind">Dans le paysage</option>
+          <option value="summary">À part dans le bandeau</option>
+          <option value="wind">Avec le vent</option>
         </select>
       </label>
       <details class="production-positions" hidden>
@@ -778,7 +787,13 @@ class FloreSolarisCard extends HTMLElement {
       delete value.dataset.field;
     }
     this._weatherReference.append(this._referenceAtmosphere);
-    this._weatherPosition = this.shadowRoot.querySelector(".tracker-weather-position select");
+    this._weatherPosition = this.shadowRoot.querySelector(".tracker-weather-position select:not(.wind-position)");
+    this._windPosition = this.shadowRoot.querySelector(".wind-position");
+    this._windPosition.addEventListener("change", () => {
+      try { localStorage.setItem(`flore-solaris:wind-position:${this._overlayEntity}`, this._windPosition.value); }
+      catch { /* The active selection still works without browser storage. */ }
+      this._render(true);
+    });
     this._weatherPosition.addEventListener("change", () => {
       try { localStorage.setItem(`flore-solaris:weather-position:${this._overlayEntity}`, this._weatherPosition.value); }
       catch { /* The active selection still works without browser storage. */ }
@@ -933,7 +948,7 @@ class FloreSolarisCard extends HTMLElement {
       .find(value => typeof value === "string" && value.trim());
     const locality = `${place?.trim() || "Météo locale"} :`;
     root.querySelector(".weather-place").textContent = locality;
-    this._windScreen.querySelector(".wind-origin").textContent = weather || this._weatherPosition.value === "wind" ? "Traqueur" : locality;
+    this._windScreen.querySelector(".wind-origin").textContent = weather || this._windPosition.value === "scene" ? "Traqueur" : locality;
     const condition = root.querySelector(".weather-summary");
     condition.textContent = weather?.label ?? (this._weatherPicker.value === "none" ? "Désactivée" : "Indisponible");
     const summary = root.querySelector(".weather-heading p");
@@ -1087,12 +1102,18 @@ class FloreSolarisCard extends HTMLElement {
     const speed = Number.isFinite(attributes?.wind) && attributes.wind >= 0 ? attributes.wind : null;
     const bearing = attributes?.wind_bearing;
     this._wind = { speed, peak: attributes?.wind_peak };
-    const inLandscape = this._weatherPosition.value === "wind";
+    const inLandscape = this._windPosition.value === "scene";
+    const weatherWithWind = this._weatherPosition.value === "wind";
+    const atmosphereParent = weatherWithWind ? this._windScreen : this._weatherTracker;
+    if (this._atmosphere.parentElement !== atmosphereParent) atmosphereParent.append(this._atmosphere);
     const windParent = inLandscape ? this._sceneInstruments : this._weatherTracker;
-    if (this._windScreen.parentElement !== windParent) windParent.append(this._windScreen);
+    if (this._windScreen.parentElement !== windParent) {
+      if (inLandscape) windParent.append(this._windScreen);
+      else windParent.prepend(this._windScreen);
+    }
     const hasLocalAtmosphere = this._renderAtmosphere(this._atmosphere, attributes);
     this._windScreen.hidden = !(Number.isFinite(speed) || Number.isFinite(bearing)
-      || Number.isFinite(this._wind.peak) || hasLocalAtmosphere);
+      || Number.isFinite(this._wind.peak) || (weatherWithWind && hasLocalAtmosphere));
     this._stage.toggleAttribute("data-wind", inLandscape && !this._windScreen.hidden);
     root.querySelector(".wind-display").hidden = !Number.isFinite(speed);
     this._windsockCanvas.hidden = !Number.isFinite(speed);
@@ -1332,8 +1353,12 @@ class FloreSolarisCard extends HTMLElement {
           Object.hasOwn(POSITION_LABELS, saved?.[index]) ? saved[index] : fallback);
       } catch { /* Both cartouches start in the lower left. */ }
       this._weatherPosition.value = "summary";
+      this._windPosition.value = "footer";
       try {
         if (localStorage.getItem(`flore-solaris:weather-position:${this._overlayEntity}`) === "wind") this._weatherPosition.value = "wind";
+        const savedWind = localStorage.getItem(`flore-solaris:wind-position:${this._overlayEntity}`);
+        this._windPosition.value = savedWind === "scene" || savedWind === "footer" ? savedWind
+          : this._weatherPosition.value === "wind" ? "scene" : "footer";
       } catch { /* The default remains available without browser storage. */ }
       for (const checkbox of this._overlayInputs) {
         const overlay = checkbox.dataset.overlay;

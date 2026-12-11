@@ -57,13 +57,20 @@ export const SKY_FRAGMENT = `
     return fract((n.x + n.y) * n.z);
   }
 
-  float noise(vec2 p) {
+  float noise(vec2 p, float period) {
     vec2 i = floor(p);
     vec2 f = fract(p);
     f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(hash(i), hash(i + vec2(1,0)), f.x),
-               mix(hash(i + vec2(0,1)), hash(i + vec2(1,1)), f.x), f.y);
+    vec2 next = i + vec2(1, 0);
+    if (period > 0.0) {
+      i.x = mod(i.x, period);
+      next.x = mod(next.x, period);
+    }
+    return mix(mix(hash(i), hash(next), f.x),
+               mix(hash(i + vec2(0, 1)), hash(next + vec2(0, 1)), f.x), f.y);
   }
+
+  float noise(vec2 p) { return noise(p, 0.0); }
 
   float starlight(float azimuth, float altitude) {
     vec2 cell = vec2((azimuth / TAU + 0.5) * 336.0, altitude * 52.0);
@@ -157,7 +164,8 @@ export const SKY_FRAGMENT = `
     color += vec3(0.16, 0.09, 0.09) * twilight * (1.0 - horizon);
 
     vec2 clouds = ray.xy / (0.25 + max(0.0, ray.z)) - cloudDrift;
-    float wisps = noise(clouds * vec2(4.0, 7.0)) * 0.7 + noise(clouds * vec2(10.0, 16.0)) * 0.3;
+    float wisps = noise(clouds * vec2(4.0, 7.0), 128.0) * 0.7
+                + noise(clouds * vec2(10.0, 16.0), 320.0) * 0.3;
     float threshold = 0.65 - weather.x * 0.31;
     float cloud = smoothstep(threshold, threshold + 0.2, wisps) * smoothstep(0.006, 0.096, altitude);
     color = mix(color, mix(vec3(0.96, 0.66, 0.49), vec3(0.96, 0.97, 0.98), daylight),

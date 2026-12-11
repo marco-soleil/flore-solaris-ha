@@ -1,5 +1,5 @@
 import { createTrackerGeometry, degrees, dot, ecoPanelTransform, HINGE_HEIGHT, minus, plus, times, zAxis } from "./geometry.js?v=0.1.12";
-import { moonDirection, skyDirection, SKY_FRAGMENT, SKY_VERTEX } from "./landscape.js?v=0.1.12";
+import { moonDirection, skyDirection, SKY_FRAGMENT, SKY_VERTEX } from "./landscape.js?v=0.1.13";
 
 const VIEWS = { front: { yaw: 24, pitch: 7 }, rear: { yaw: 204, pitch: -8 } };
 const wrap = angle => ((angle % 360) + 360) % 360;
@@ -245,7 +245,7 @@ export function createSolarScene(canvas, {
   let cameraTransition, tiltTransition;
   let latitude, longitude, nextMoonUpdate = 0, moon = [0, 0, -1];
   let frame = 0, visible = true, disposed = false;
-  let width = 0, height = 0, skyTime = 0, cloudTime = 0, lastSkyFrame = null;
+  let width = 0, height = 0, skyTime = 0, cloudOffset = 0, lastSkyFrame = null;
   let lastReceipt, receptionPulse;
   let pointer, nextMeteor = 0, meteor;
   let lastCompass = "", lastMarkerView = "", pendingMarkerChange = false;
@@ -397,8 +397,7 @@ export function createSolarScene(canvas, {
     const { clouds, fog, rain, snow, eastWind, northWind } = weather;
     // The cloud position is in world coordinates. Rotating the camera only
     // changes how the layer is viewed, and won't move the layer itself.
-    const drift = cloudTime * TAU / 500;
-    gl.uniform2f(sky.uniform.cloudDrift, Math.sin(drift) * 1.1, (Math.cos(drift) - 1) * .35);
+    gl.uniform2f(sky.uniform.cloudDrift, cloudOffset, 0);
     gl.uniform4f(sky.uniform.weatherTime, (skyTime % 32) * TAU / 32,
       (skyTime * 22) % 128, (skyTime * 2.45) % 128, (skyTime * .65) % TAU);
     const wind = eastWind * Math.cos(degrees(yaw)) - northWind * Math.sin(degrees(yaw));
@@ -700,7 +699,8 @@ export function createSolarScene(canvas, {
     if (weatherAnimating && lastSkyFrame !== null) {
       const elapsed = (time - lastSkyFrame) / 1000;
       skyTime += elapsed;
-      cloudTime = (cloudTime + elapsed * (1 + weather.speed * .4)) % 500;
+      // Both cloud noise layers repeat every 32 world units.
+      cloudOffset = (cloudOffset + elapsed * (.020 + weather.speed * .010)) % 32;
     }
     lastSkyFrame = weatherAnimating ? time : null;
     gl.viewport(0, 0, pixelsX, pixelsY);
