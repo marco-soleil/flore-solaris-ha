@@ -1,4 +1,4 @@
-import { weatherCondition } from "./weather.js?v=0.1.11";
+import { weatherCondition } from "./weather.js?v=0.1.12";
 
 export const FORECAST_MODES = {
   hourly: "6 prochaines heures",
@@ -23,7 +23,30 @@ const REFRESH = 30 * 60_000;
 const RETRY = 5 * 60_000;
 const providerCache = new Map();
 const openMeteoCache = new Map();
-const condition = (code, isDay) => !isDay && WEATHER_CODES[code] === "sunny" ? "clear-night" : WEATHER_CODES[code];
+const condition = code => WEATHER_CODES[code];
+
+function forecastDaylight(hass, time) {
+  const sun = hass.states?.["sun.sun"];
+  const rising = Date.parse(sun?.attributes.next_rising);
+  const setting = Date.parse(sun?.attributes.next_setting);
+  if (Number.isFinite(rising) && Number.isFinite(setting)) {
+    const first = Math.min(rising, setting), last = Math.max(rising, setting);
+    return (time >= first && time < last) === (rising < setting);
+  }
+  if (sun?.state === "above_horizon") return true;
+  if (sun?.state === "below_horizon") return false;
+  return undefined;
+}
+
+function forecastIcon(conditionName, isDay) {
+  if (isDay === false) {
+    if (conditionName === "sunny") return "🌙";
+    if (conditionName === "partlycloudy") return "🌙☁️";
+    if (conditionName === "windy-variant") return "☁️";
+    if (conditionName === "rainy") return "🌧️";
+  }
+  return ICONS[conditionName] ?? "·";
+}
 
 function cached(cache, key, read) {
   const entry = cache.get(key);
@@ -87,13 +110,14 @@ function openMeteoForecast(data, mode, clock) {
   if (mode === "daily") {
     const daily = data.daily;
     return daily.time.map((time, index) => ({
-      time: time * 1000, condition: condition(daily.weather_code[index], true),
+      time: time * 1000, condition: condition(daily.weather_code[index]),
       high: daily.temperature_2m_max[index], low: daily.temperature_2m_min[index],
     }));
   }
   const hourly = data.hourly;
   const hours = hourly.time.map((time, index) => ({
-    time: time * 1000, condition: condition(hourly.weather_code[index], hourly.is_day[index]),
+    time: time * 1000, condition: condition(hourly.weather_code[index]),
+    isDay: Number.isFinite(hourly.is_day?.[index]) ? Boolean(hourly.is_day[index]) : undefined,
     high: hourly.temperature_2m[index], code: hourly.weather_code[index],
   }));
   if (mode === "hourly") return hours;
@@ -110,12 +134,12 @@ function openMeteoForecast(data, mode, clock) {
     if (Number.isFinite(hour.high)) current.temperatures.push(hour.high);
   }
   return halves.filter(half => half.temperatures.length).map(half => ({
-    time: half.time, isDay: half.isDay, condition: condition(Math.max(...half.codes), half.isDay),
+    time: half.time, isDay: half.isDay, condition: condition(Math.max(...half.codes)),
     high: Math.max(...half.temperatures), low: Math.min(...half.temperatures),
   }));
 }
 
-function displayForecast(entries, mode, clock, now, fahrenheit) {
+function displayForecast(entries, mode, clock, now, fahrenheit, hass) {
   const today = clock.date.format(now);
   const temperature = value => Number.isFinite(value)
     ? `${Math.round(fahrenheit ? (value - 32) * 5 / 9 : value)}°` : "";
@@ -125,9 +149,13 @@ function displayForecast(entries, mode, clock, now, fahrenheit) {
     const day = clock.weekday.format(entry.time);
     const time = mode === "hourly" ? `${clock.hour(entry.time)} h`
       : day.charAt(0).toUpperCase() + day.slice(1).replace(/\.$/, "");
-    const part = mode === "twice_daily" && typeof entry.isDay === "boolean" ? entry.isDay ? "Jour" : "Nuit" : "";
+    const isDay = mode === "daily" ? true : entry.isDay ?? (
+      entry.condition === "clear-night" ? false : forecastDaylight(hass, entry.time)
+    );
+    const part = mode === "twice_daily" && typeof isDay === "boolean" ? isDay ? "Jour" : "Nuit" : "";
+    const conditionName = isDay === false && entry.condition === "sunny" ? "clear-night" : entry.condition;
     return {
-      time, part, icon: ICONS[entry.condition] ?? "·", condition: weatherCondition(entry.condition)?.label ?? "",
+      time, part, icon: forecastIcon(conditionName, isDay), condition: weatherCondition(conditionName)?.label ?? "",
       temperature: temperature(entry.high), low: temperature(entry.low),
     };
   });
@@ -135,7 +163,8 @@ function displayForecast(entries, mode, clock, now, fahrenheit) {
 
 function openMeteoCurrent(current) {
   return {
-    state: condition(current.weather_code, current.is_day),
+    state: current.is_day === 0 && condition(current.weather_code) === "sunny"
+      ? "clear-night" : condition(current.weather_code),
     attributes: {
       temperature: current.temperature_2m, temperature_unit: "°C", humidity: current.relative_humidity_2m,
       pressure: current.surface_pressure, pressure_unit: "hPa", cloud_coverage: current.cloud_cover,
@@ -148,13 +177,13 @@ export async function readWeather(hass, source, mode, now = Date.now()) {
   const timeZone = hass.config?.time_zone;
   const clock = localClock(timeZone);
   const native = source && await fromHomeAssistant(hass, source, mode);
-  const nativeEntries = native ? displayForecast(native.entries, mode, clock, now, native.fahrenheit) : [];
+  const nativeEntries = native ? displayForecast(native.entries, mode, clock, now, native.fahrenheit, hass) : [];
   if (nativeEntries.length === 6) return { entries: nativeEntries };
 
   const model = await openMeteoData(hass.config);
   if (!model) return { entries: nativeEntries };
   const modelClock = timeZone ? clock : localClock(model.timezone);
-  const entries = displayForecast(openMeteoForecast(model, mode, modelClock), mode, modelClock, now, false);
+  const entries = displayForecast(openMeteoForecast(model, mode, modelClock), mode, modelClock, now, false, hass);
   return {
     entries: entries.length >= nativeEntries.length ? entries : nativeEntries,
     fallback: openMeteoCurrent(model.current),

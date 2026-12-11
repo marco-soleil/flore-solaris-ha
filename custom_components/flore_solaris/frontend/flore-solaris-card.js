@@ -1,10 +1,13 @@
-import { createSolarScene } from "./scene.js?v=0.1.11";
-import { normalizeStructureColor } from "./geometry.js?v=0.1.11";
-import { entityName, normalizeWeather, resolveWeather, weatherEntities } from "./weather.js?v=0.1.11";
-import { FORECAST_MODES, readWeather } from "./forecast.js?v=0.1.11";
-import { bearingLabel, createWindsock, WIND_UNITS } from "./windsock.js?v=0.1.11";
-import { CardMeasurements, measurementName, measurementStyles } from "./card-measurements.js";
-import { FloreSolarisMeasurementEditor } from "./measurement-editor.js";
+import { createSolarScene } from "./scene.js?v=0.1.12";
+import { normalizeStructureColor } from "./geometry.js?v=0.1.12";
+import { entityName, normalizeWeather, resolveWeather, weatherEntities } from "./weather.js?v=0.1.12";
+import { FORECAST_MODES, readWeather } from "./forecast.js?v=0.1.12";
+import { bearingLabel, createWindsock, WIND_UNITS } from "./windsock.js?v=0.1.12";
+import {
+  addPositionGrid, CardMeasurements, measurementName, measurementStyles, POSITION_LABELS, positionGridStyles,
+} from "./card-measurements.js?v=0.1.12";
+import { FloreSolarisMeasurementEditor } from "./measurement-editor.js?v=0.1.12";
+import { placeOverlay } from "./overlay-layout.js?v=0.1.12";
 
 const format = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 2 });
 const energyFormat = new Intl.NumberFormat("fr-FR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
@@ -13,7 +16,7 @@ const displayAngle = value => Number.isFinite(value) ? `${format.format(value)}�
 const isTracker = state => state?.attributes?.flore_solaris === true;
 const trackerStates = hass => Object.values(hass?.states ?? {}).filter(isTracker);
 const configuredEntity = hass => Object.values(hass?.states ?? {}).find(isTracker)?.entity_id;
-const CARD_VERSION = "0.1.11";
+const CARD_VERSION = "0.1.12";
 const ANGLE_UNITS = new Set(["", "°", "deg", "degree", "degrees", "rad", "radian", "radians"]);
 const ATMOSPHERE_UNITS = { temperature: "°C", humidity: "%", pressure: "hPa" };
 const DETAIL_UNITS = { voltage: "V", brightness: "", enclosure_temperature: "°C" };
@@ -152,6 +155,7 @@ template.innerHTML = `
     border-radius: 6px; background: var(--surface); color: inherit; font: inherit; font-size: 12px; }
   .fallback { margin: 14px; color: var(--quiet); }
   ${measurementStyles}
+  ${positionGridStyles}
   :host { container-type: inline-size; }
   ha-card { border: 1px solid var(--line); border-radius: 12px; }
   .tracker-context {
@@ -161,8 +165,12 @@ template.innerHTML = `
   .tracker-context slot[name="tracker"] { margin-left: auto; }
   .tracker-context:not(:has(> :not([hidden]))), .message-band:not(:has(> :not([hidden]))) { display: none; }
   .production-screens {
-    position: absolute; inset: auto auto 6px 7px; display: flex; align-items: end; gap: 4px;
+    display: flex; width: max-content; max-width: 100%; align-items: end; gap: 4px;
   }
+  .stage > .production-screens { position: absolute; }
+  .stage > .production-screens:not([data-placed]) { visibility: hidden; }
+  .production-overflow { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+  .production-overflow:not(:has(.production-screens:not([hidden]))) { display: none; }
   .production-screens .energy-screen {
     --gauge-width: clamp(70px, 16cqi, 112px);
     width: var(--gauge-width); box-sizing: border-box; padding: 3px 4px; border-radius: 6px;
@@ -172,7 +180,7 @@ template.innerHTML = `
   .energy-screen[data-total] .power-reading { width: calc(var(--gauge-width) - 10px); margin-inline: auto; }
   .compact-production {
     display: none; grid-template-columns: minmax(0, auto) max-content max-content; column-gap: 5px;
-    box-sizing: border-box; max-width: min(185px, calc(100cqi - var(--solar-clearance, 12px)));
+    box-sizing: border-box; max-width: min(185px, calc(100cqi - 12px));
     padding: 2px 4px; white-space: nowrap;
     border: 1px solid #d5edf152; border-radius: 6px; background: #122126eb; color: #e7f2ee;
     font-variant-numeric: tabular-nums;
@@ -200,25 +208,17 @@ template.innerHTML = `
   .energy-screen .energy-reading { margin: 2px 0 0; padding: 2px 0 0; border-top: 1px solid #a9c5cc42; }
   .power-reading[hidden] + .energy-reading { margin: 0; padding: 0; border-top: 0; }
   .energy-reading .energy-value { font-size: clamp(10px, 2.8cqi, 15px); line-height: 1.2; color: #eff7f0; }
-  .stage[data-energy]:not([data-hide-production]) .custom-landscape {
-    inset-block-end: calc(var(--production-height, clamp(75px, 8.32cqi + 36px, 94px)) + var(--production-alert-height, 0px));
-  }
-  .stage:has(.production-alert:not([hidden])) { --production-alert-height: 32px; }
   .stage[data-hide-compass] .compass, .stage[data-hide-weather] .wind-screen,
-  .stage[data-hide-production] .production-screens, .stage[data-hide-solar-times] .solar-times { display: none; }
-  @container (max-width: 550px) {
-    .production-screens { left: 5px; }
-  }
+  ha-card:has(.stage[data-hide-production]) :is(.production-screens, .production-overflow),
+  .stage[data-hide-solar-times] .solar-times { display: none; }
   @container (max-width: 460px) {
     .production-screens { flex-direction: column; }
-    .stage:has(.production-screens[data-separate]) { --production-height: 154px; }
   }
   @container (max-width: 360px) {
     .production-screens[data-separate] .energy-screen { display: none; }
     .production-screens[data-separate] .compact-production { display: grid; }
-    .stage:has(.production-screens[data-separate]) { --production-height: 60px; }
-    .stage:not([data-hide-production], [data-hide-solar-times]):has(.production-screens[data-separate]) {
-      &:has(.solar-times:not([hidden])) { --solar-clearance: 152px; }
+    .production-screens[data-separate][data-secondary] { display: none; }
+    .stage[data-dual-energy]:not([data-hide-production], [data-hide-solar-times]) {
       & .stage-tools:has(.solar-times:not([hidden])) { display: grid; justify-items: start; gap: 0; }
       & .stage-tools:has(.solar-times:not([hidden])) .camera-toggle { margin-inline-start: 24px; }
       & .solar-times { gap: 2px; padding-inline: 3px; }
@@ -260,9 +260,11 @@ template.innerHTML = `
   }
   .diagnostic-caption[data-below] { transform: translateX(-50%); }
   .production-alert {
-    position: absolute; z-index: 1; left: -1px; bottom: calc(100% + 6px); display: flex; align-items: center;
-    gap: 5px; width: max-content; pointer-events: none;
+    position: absolute; z-index: 1; left: 0; top: 0; display: flex; align-items: center;
+    gap: 5px; max-width: 100%; pointer-events: none;
   }
+  .production-screens:has(.production-alert:not([hidden])) { position: relative; min-width: 112px; padding-top: 29px; }
+  .stage > .production-screens:has(.production-alert:not([hidden])) { position: absolute; }
   .production-alert::after {
     content: ""; position: absolute; left: 12px; top: 100%; width: 1px; height: 6px;
     background: var(--diagnostic-color);
@@ -373,13 +375,26 @@ template.innerHTML = `
   .weather-heading { display: grid; grid-template-columns: minmax(0, auto) auto; justify-content: start; gap: 4px 5px; }
   .weather-heading:has(.weather-forecast:not([hidden])) { grid-template-columns: fit-content(45%) auto; }
   .weather-current { display: flex; align-items: center; gap: 5px; min-width: 0; }
-  .weather-heading p { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: inherit; }
-  .weather-inline:empty, .weather-readings:empty { display: none; }
-  .weather-inline { min-width: 0; }
-  .weather-readings:not(:empty) { margin-top: 3px; }
-  .local-weather .atmosphere { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; }
-  .local-weather .atmosphere span { color: var(--primary-text-color); font-size: 11px; }
-  .local-weather .atmosphere svg { color: light-dark(#347258, #a9dec9); }
+  .weather-heading p { min-width: 0; overflow-wrap: anywhere; font-size: inherit; }
+  .weather-reference { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; }
+  .weather-reference .atmosphere, .weather-tracker .atmosphere {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; padding: 0; margin: 0; border: 0;
+  }
+  .weather-tracker:not(:has(.wind-screen:not([hidden]))) { display: none; }
+  .local-weather:not([hidden]) + .weather-tracker:not(:empty) { border-top: 1px solid var(--line); padding-top: 3px; }
+  .weather-tracker .wind-screen {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 1px 6px; padding: 0;
+    background: none; border: 0; color: var(--primary-text-color);
+  }
+  .weather-tracker .windsock { width: 30px; margin: 0; }
+  .weather-tracker .wind-origin { margin: 0; color: var(--primary-text-color); font-size: 11px; font-weight: 650; }
+  .weather-tracker .wind-peak { color: var(--quiet); margin: 0; }
+  .weather-reference .atmosphere span, .weather-tracker .atmosphere span { color: var(--primary-text-color); font-size: 11px; }
+  .weather-reference .atmosphere svg, .weather-tracker .atmosphere svg, .weather-reference .wind-arrow {
+    color: light-dark(#347258, #a9dec9);
+  }
+  .weather-reference .wind-direction { color: var(--quiet); }
+  .reference-wind { padding: 0 2px; min-height: 23px; font-size: inherit; }
   .weather-heading .weather-picker { grid-column: 1 / -1; }
   .weather-forecast {
     display: grid; grid-template-columns: repeat(6, clamp(27px, 9cqi, 46px)); gap: 1px; min-height: 44px;
@@ -390,33 +405,39 @@ template.innerHTML = `
   .forecast-time { color: var(--quiet); font-size: clamp(9px, 2.8cqi, 11px); }
   .weather-forecast[data-period="halfDay"] .forecast-time { font-size: clamp(8px, 2.5cqi, 11px); }
   .forecast-icon { font-size: clamp(15px, 4.7cqi, 20px); }
+  .forecast-icon[data-night-cloud] { position: relative; display: inline-block; width: 1.2em; }
+  .forecast-icon[data-night-cloud] > span { position: absolute; right: 0; bottom: -.06em; font-size: .64em; }
   .forecast-temp { font-size: clamp(9px, 2.8cqi, 11px); font-variant-numeric: tabular-nums; }
   .forecast-low { color: var(--quiet); font-size: clamp(8px, 2.5cqi, 10px); }
   .forecast-empty { grid-column: 1 / -1; align-self: center; color: var(--quiet); font-size: 10px; }
   @container (max-width: 550px) {
     .weather-heading p { font-size: clamp(9px, 3cqi, 12px); }
-    .weather-inline .atmosphere { gap: 2px 6px; }
-    .weather-inline .atmosphere span { font-size: 10px; }
+    .weather-reference .atmosphere, .weather-tracker .atmosphere { gap: 2px 6px; }
+    .weather-reference .atmosphere span, .weather-tracker .atmosphere span { font-size: 10px; }
   }
   .wind-origin { margin: 3px 0 0; text-align: center; font-size: 9px; color: #d3ded9; }
   .tracker-details { border-top: 1px solid var(--line); }
   .forecast-source { margin: 0 0 6px; color: var(--quiet); font-size: 11px; }
   .forecast-source a { color: var(--primary-text-color); }
-  .tracker-details summary {
+  .tracker-details > summary {
     display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 34px;
     font-size: 12px; font-weight: 650; cursor: pointer; list-style: none;
   }
-  .tracker-details summary::-webkit-details-marker { display: none; }
-  .tracker-details summary span {
+  .tracker-details > summary::-webkit-details-marker { display: none; }
+  .tracker-details > summary span {
     width: 6px; height: 6px; margin-right: 4px; border-right: 1.5px solid currentColor;
     border-bottom: 1.5px solid currentColor; transform: translateY(-2px) rotate(45deg);
   }
-  .tracker-details[open] summary span { transform: translateY(2px) rotate(225deg); }
+  .tracker-details[open] > summary span { transform: translateY(2px) rotate(225deg); }
   .overlay-settings { display: flex; flex-wrap: wrap; gap: 0 12px; margin: 8px 0 0; padding: 0; border: 0; }
   .overlay-settings legend { padding: 0; font-size: 12px; font-weight: 650; }
   .overlay-settings label { display: inline-flex; align-items: center; gap: 4px; min-height: 32px; font-size: 12px; }
   .overlay-settings input { margin: 0; accent-color: #bce3d3; }
   .tracker-weather-position { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 12px; }
+  .production-positions { margin-top: 7px; font-size: 12px; }
+  .production-positions .position-grid button { background: var(--footer-surface); border: 1px solid var(--line); }
+  .production-positions .position-grid button[aria-pressed="true"] { background: var(--selected); color: var(--selected-ink); }
+  .production-position { margin-top: 5px; }
   .detail-values {
     display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px 12px;
     margin: 0 0 6px; font-size: 12px;
@@ -496,7 +517,8 @@ template.innerHTML = `
         <span class="compass-heading"></span>
         <span class="compass-legend" aria-hidden="true"><span><b class="pv">▲</b> PV</span><span><b class="sun">●</b> Soleil</span></span>
       </div>
-      <section class="wind-screen" aria-label="Mesures météo" hidden>
+      <section class="wind-screen" aria-label="Météo du traqueur" hidden>
+        <p class="wind-origin">Traqueur</p>
         <div class="wind-display">
           <button type="button" class="wind-unit" title="Changer d’unité de vitesse"></button>
         </div>
@@ -505,7 +527,6 @@ template.innerHTML = `
           <span class="wind-arrow" aria-hidden="true">↑</span><span class="wind-bearing"></span>
         </div>
         <div class="wind-peak" hidden></div>
-        <p class="wind-origin" hidden>Météo HA</p>
         <div class="atmosphere" role="group" aria-label="Mesures météo" hidden>
           <div data-optional="temperature" hidden>
             <svg viewBox="0 0 16 16" role="img" aria-label="Température" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
@@ -575,6 +596,7 @@ template.innerHTML = `
     </div>
   </div>
   <footer>
+    <div class="production-overflow"></div>
     <div class="info" hidden>
       <dl class="light-readings" aria-label="Mesure et seuil du mode nuage" hidden>
         <div><dt>Mesuré</dt><dd data-field="cloud-measured"></dd></div>
@@ -584,13 +606,17 @@ template.innerHTML = `
         <div class="weather-heading">
           <div class="weather-current">
             <p><strong class="weather-place">Météo locale :</strong> <span class="weather-summary"></span></p>
-            <div class="weather-inline"></div>
           </div>
           <button type="button" class="weather-forecast" hidden></button>
           <select class="weather-picker" aria-label="Source météo" hidden></select>
         </div>
-        <div class="weather-readings"></div>
+        <div class="weather-reference" hidden>
+          <div class="wind-direction" title="Vent de la source météo" hidden>
+            <span class="wind-arrow" aria-hidden="true">↑</span><button type="button" class="reference-wind"></button>
+          </div>
+        </div>
       </section>
+      <div class="weather-tracker"></div>
       <div class="tracker-information" aria-label="Informations du traqueur" hidden></div>
     </div>
     <div class="custom-band" data-band="top" aria-label="Haut du bandeau" hidden></div>
@@ -649,9 +675,12 @@ template.innerHTML = `
       <label class="tracker-weather-position">Mesures météo du traqueur
         <select>
           <option value="summary">Dans le bandeau météo</option>
-          <option value="wind">Dans le cartouche du vent</option>
+          <option value="wind">Dans le paysage</option>
         </select>
       </label>
+      <details class="production-positions" hidden>
+        <summary>Position de la production</summary>
+      </details>
       <div class="tracker-identification">
         <span><strong>Flore Solaris</strong> · Carte HA ${CARD_VERSION}</span>
         <span data-optional="mode" hidden>Mode <strong data-field="mode"></strong></span>
@@ -674,6 +703,28 @@ class FloreSolarisCard extends HTMLElement {
     this._productionScreens.insertBefore(secondGauge, firstGauge.nextElementSibling);
     this._energyGauges = [firstGauge, secondGauge];
     this._compactRows = [...this._productionScreens.querySelectorAll(".compact-production > div")];
+    this._secondaryProduction = this._productionScreens.cloneNode(false);
+    this._secondaryProduction.dataset.secondary = "";
+    this._productionScreens.after(this._secondaryProduction);
+    this._productionGroups = [this._productionScreens, this._secondaryProduction];
+    this._productionOverflow = this.shadowRoot.querySelector(".production-overflow");
+    this._productionSettings = this.shadowRoot.querySelector(".production-positions");
+    this._productionPositions = ["bottom-left", "bottom-left"];
+    this._productionPositionPickers = this._energyGauges.map((_, index) => {
+      const block = document.createElement("details");
+      block.className = "production-position";
+      const title = document.createElement("summary");
+      block.append(title);
+      this._productionSettings.append(block);
+      const select = addPositionGrid(block, `Position du cartouche ${index + 1}`, slot => {
+        this._productionPositions[index] = slot;
+        try {
+          localStorage.setItem(`flore-solaris:production-positions:${this._overlayEntity}`, JSON.stringify(this._productionPositions));
+        } catch { /* The active selection still works without browser storage. */ }
+        this._render(true);
+      });
+      return { block, title, select };
+    });
     for (const slot of this.shadowRoot.querySelectorAll(".tracker-context slot")) {
       slot.addEventListener("slotchange", () => { slot.hidden = slot.assignedElements().length === 0; });
     }
@@ -683,6 +734,7 @@ class FloreSolarisCard extends HTMLElement {
       checkbox.addEventListener("change", () => {
         const overlay = checkbox.dataset.overlay;
         this._stage.toggleAttribute(`data-hide-${overlay}`, !checkbox.checked);
+        this._queueProductionLayout();
         try {
           localStorage.setItem(`flore-solaris:overlay:${this._overlayEntity}:${overlay}`, checkbox.checked ? "visible" : "hidden");
         } catch { /* The active selection still works without browser storage. */ }
@@ -696,7 +748,8 @@ class FloreSolarisCard extends HTMLElement {
       const storedUnit = localStorage.getItem(WIND_PREFERENCE);
       this._windUnit = Math.max(0, WIND_UNITS.findIndex(unit => unit.label === storedUnit));
     } catch { /* The unit still works during the current session. */ }
-    this._windButtons.forEach(button => button.addEventListener("click", () => {
+    this._referenceWind = this.shadowRoot.querySelector(".reference-wind");
+    [...this._windButtons, this._referenceWind].forEach(button => button.addEventListener("click", () => {
       this._windUnit = (this._windUnit + 1) % WIND_UNITS.length;
       try {
         localStorage.setItem(WIND_PREFERENCE, WIND_UNITS[this._windUnit].label);
@@ -715,6 +768,16 @@ class FloreSolarisCard extends HTMLElement {
       this._render(true);
     });
     this._atmosphere = this.shadowRoot.querySelector(".atmosphere");
+    this._windScreen = this.shadowRoot.querySelector(".wind-screen");
+    this._sceneInstruments = this.shadowRoot.querySelector(".instruments");
+    this._weatherTracker = this.shadowRoot.querySelector(".weather-tracker");
+    this._weatherReference = this.shadowRoot.querySelector(".weather-reference");
+    this._referenceAtmosphere = this._atmosphere.cloneNode(true);
+    for (const value of this._referenceAtmosphere.querySelectorAll("[data-field]")) {
+      value.dataset.referenceField = value.dataset.field;
+      delete value.dataset.field;
+    }
+    this._weatherReference.append(this._referenceAtmosphere);
     this._weatherPosition = this.shadowRoot.querySelector(".tracker-weather-position select");
     this._weatherPosition.addEventListener("change", () => {
       try { localStorage.setItem(`flore-solaris:weather-position:${this._overlayEntity}`, this._weatherPosition.value); }
@@ -768,6 +831,7 @@ class FloreSolarisCard extends HTMLElement {
   setConfig(config) {
     this._config = config;
     this._measurements.setConfig(config);
+    this._observeVignettes();
     this._previousState = undefined;
     this._render(true);
   }
@@ -778,6 +842,12 @@ class FloreSolarisCard extends HTMLElement {
   }
 
   connectedCallback() {
+    this._productionObserver = new ResizeObserver(() => this._queueProductionLayout());
+    for (const element of [
+      this._stage, ...this._productionGroups,
+      ...this.shadowRoot.querySelectorAll(".instruments, .stage-tools, .views"),
+    ]) this._productionObserver.observe(element);
+    this._observeVignettes();
     this._windsock = createWindsock(this._windsockCanvas);
     this._freshnessTimer = setInterval(() => this._renderFreshness(), 1000);
     this._forecastTimer = setInterval(() => this._refreshForecast(), 60_000);
@@ -795,6 +865,10 @@ class FloreSolarisCard extends HTMLElement {
     this._scene?.dispose();
     this._scene = null;
     this._sceneType = null;
+    this._productionObserver?.disconnect();
+    this._productionObserver = null;
+    cancelAnimationFrame(this._productionFrame);
+    this._productionFrame = 0;
   }
 
   _startScene(driveType, panelCount, panelLayout, structureColor) {
@@ -849,8 +923,7 @@ class FloreSolarisCard extends HTMLElement {
 
   _renderWeather(source, weather, showPicker) {
     const root = this.shadowRoot;
-    const inline = !this._atmosphere.hidden && this._atmosphere.parentElement.classList.contains("weather-inline");
-    root.querySelector(".local-weather").hidden = !weather && !inline && !showPicker && !this._forecast?.entries.length;
+    root.querySelector(".local-weather").hidden = !weather && !showPicker && !this._forecast?.entries.length;
     const registryEntry = this._hass?.entities?.[source?.entity_id];
     const station = registryEntry?.platform === "meteo_france" ? source?.attributes.friendly_name : "";
     const site = this._hass.config?.location_name;
@@ -858,14 +931,15 @@ class FloreSolarisCard extends HTMLElement {
       typeof site === "string" && !/^(?:home|maison|domicile|home assistant)$/iu.test(site.trim()) ? site : "",
     ]
       .find(value => typeof value === "string" && value.trim());
-    root.querySelector(".weather-place").textContent = `${place?.trim() || "Météo locale"} :`;
+    const locality = `${place?.trim() || "Météo locale"} :`;
+    root.querySelector(".weather-place").textContent = locality;
+    this._windScreen.querySelector(".wind-origin").textContent = weather || this._weatherPosition.value === "wind" ? "Traqueur" : locality;
     const condition = root.querySelector(".weather-summary");
-    condition.hidden = inline;
     condition.textContent = weather?.label ?? (this._weatherPicker.value === "none" ? "Désactivée" : "Indisponible");
     const summary = root.querySelector(".weather-heading p");
-    summary.title = inline ? root.querySelector(".weather-place").textContent : summary.textContent.trim();
+    summary.title = summary.textContent.trim();
     root.querySelector(".forecast-source").hidden = !this._forecast?.openMeteo;
-    this._renderForecast(inline);
+    this._renderForecast();
   }
 
   _syncForecast(choice, source, connected) {
@@ -893,11 +967,11 @@ class FloreSolarisCard extends HTMLElement {
     this._render();
   }
 
-  _renderForecast(localOnly) {
+  _renderForecast() {
     const strip = this._forecastStrip;
     const mode = this._forecast?.mode ?? this._forecastMode;
     const entries = this._forecast?.entries ?? [];
-    strip.hidden = !this._forecast || (localOnly && !entries.length);
+    strip.hidden = !this._forecast;
     const signature = JSON.stringify([mode, entries]);
     if (signature === this._forecastSignature) return;
     this._forecastSignature = signature;
@@ -924,7 +998,13 @@ class FloreSolarisCard extends HTMLElement {
         if (!value) continue;
         const cell = document.createElement("span");
         cell.className = className;
-        cell.textContent = value;
+        if (className === "forecast-icon" && value === "🌙☁️") {
+          cell.dataset.nightCloud = "";
+          cell.textContent = "🌙";
+          const cloud = document.createElement("span");
+          cloud.textContent = "☁️";
+          cell.append(cloud);
+        } else cell.textContent = value;
         if (title) cell.title = title;
         tile.append(cell);
       }
@@ -972,63 +1052,71 @@ class FloreSolarisCard extends HTMLElement {
       const value = Number.isFinite(speed) ? formatSpeed(speed) : "—";
       button.textContent = value;
       button.disabled = !Number.isFinite(speed);
-      const source = wind.source ? `${wind.source}. ` : "";
-      button.title = `${source}Changer d’unité de vitesse`;
-      button.setAttribute("aria-label", `Vent ${value}. ${source}Changer d’unité`);
+      button.title = "Changer d’unité de vitesse";
+      button.setAttribute("aria-label", `Vent du traqueur ${value}. Changer d’unité`);
     }
     const peak = this.shadowRoot.querySelector(".wind-peak");
     peak.hidden = !Number.isFinite(wind.peak);
     if (!peak.hidden) peak.textContent = `Max ${formatSpeed(wind.peak)}`;
+    const external = this._externalWind ?? {};
+    const externalSpeed = Number.isFinite(external.speed) ? formatSpeed(external.speed) : "";
+    const externalBearing = Number.isFinite(external.bearing) ? bearingLabel(external.bearing) : "";
+    this._referenceWind.textContent = [externalSpeed, externalBearing].filter(Boolean).join(" · ");
+    this._referenceWind.disabled = !externalSpeed;
+    this._referenceWind.title = externalSpeed ? "Changer d’unité de vitesse" : "Direction du vent de la météo extérieure";
   }
 
-  _renderAtmosphere(attributes, weather, windScreen) {
-    const fields = Object.keys(ATMOSPHERE_UNITS);
-    const hasTrackerReadings = fields.some(field => Number.isFinite(attributes?.[field]));
-    const inWindScreen = this._weatherPosition.value === "wind" || !hasTrackerReadings;
-    const destination = inWindScreen ? windScreen : this.shadowRoot.querySelector(weather ? ".weather-readings" : ".weather-inline");
-    if (this._atmosphere.parentElement !== destination) destination.append(this._atmosphere);
+  _renderAtmosphere(atmosphere, source) {
     let hasReadings = false;
     for (const [field, unit] of Object.entries(ATMOSPHERE_UNITS)) {
-      const localValue = attributes?.[field];
-      const value = Number.isFinite(localValue) ? localValue : inWindScreen ? weather?.[field] : null;
-      hasReadings ||= Number.isFinite(value);
+      const value = source?.[field];
+      const row = atmosphere.querySelector(`[data-optional="${field}"]`);
+      row.hidden = !Number.isFinite(value);
+      hasReadings ||= !row.hidden;
       const reading = field === "pressure" ? Math.round(value) : value;
-      this._optionalField(field, Number.isFinite(value) && measurement(reading, unit));
+      const text = row.hidden ? "" : measurement(reading, unit);
+      const label = row.querySelector("span");
+      if (label.textContent !== text) label.textContent = text;
     }
-    this._atmosphere.hidden = !hasReadings;
-    return inWindScreen && hasReadings;
+    atmosphere.hidden = !hasReadings;
+    return hasReadings;
   }
 
   _renderInstruments(attributes, weather) {
     const root = this.shadowRoot;
-    const local = Number.isFinite(attributes?.wind) && attributes.wind >= 0 ? attributes.wind : null;
-    const speed = Number.isFinite(local) ? local : weather?.windKmh;
-    const bearing = weather?.windBearing;
-    const hasWind = Number.isFinite(speed) || Number.isFinite(bearing);
-    const source = weather?.openMeteo ? "Open-Meteo" : "Météo Home Assistant";
-    this._wind = { speed, source: local === null && Number.isFinite(speed) ? source : "", peak: attributes?.wind_peak };
-    const windScreen = root.querySelector(".wind-screen");
-    const atmosphereInWindScreen = this._renderAtmosphere(attributes, weather, windScreen);
-    windScreen.hidden = !hasWind && !atmosphereInWindScreen;
-    const windOrigin = root.querySelector(".wind-origin");
-    windOrigin.hidden = Boolean(attributes) || !weather || windScreen.hidden;
-    windOrigin.textContent = weather?.openMeteo ? "Open-Meteo" : "Météo HA";
-    this._stage.toggleAttribute("data-wind", !windScreen.hidden);
+    const speed = Number.isFinite(attributes?.wind) && attributes.wind >= 0 ? attributes.wind : null;
+    const bearing = attributes?.wind_bearing;
+    this._wind = { speed, peak: attributes?.wind_peak };
+    const inLandscape = this._weatherPosition.value === "wind";
+    const windParent = inLandscape ? this._sceneInstruments : this._weatherTracker;
+    if (this._windScreen.parentElement !== windParent) windParent.append(this._windScreen);
+    const hasLocalAtmosphere = this._renderAtmosphere(this._atmosphere, attributes);
+    this._windScreen.hidden = !(Number.isFinite(speed) || Number.isFinite(bearing)
+      || Number.isFinite(this._wind.peak) || hasLocalAtmosphere);
+    this._stage.toggleAttribute("data-wind", inLandscape && !this._windScreen.hidden);
     root.querySelector(".wind-display").hidden = !Number.isFinite(speed);
     this._windsockCanvas.hidden = !Number.isFinite(speed);
     this._windsock?.setSpeed(Number.isFinite(speed) ? speed : null);
-    root.querySelector(".wind-direction").hidden = !Number.isFinite(bearing);
+    this._windScreen.querySelector(".wind-direction").hidden = !Number.isFinite(bearing);
     if (Number.isFinite(bearing)) {
-      root.querySelector(".wind-bearing").textContent = bearingLabel(bearing);
-      root.querySelector(".wind-arrow").style.transform = `rotate(${bearing}deg)`;
+      this._windScreen.querySelector(".wind-bearing").textContent = bearingLabel(bearing);
+      this._windScreen.querySelector(".wind-arrow").style.transform = `rotate(${bearing}deg)`;
     }
+    this._externalWind = { speed: weather?.windKmh, bearing: weather?.windBearing };
+    const referenceWind = this._weatherReference.querySelector(".wind-direction");
+    const referenceArrow = referenceWind.querySelector(".wind-arrow");
+    referenceWind.hidden = !Number.isFinite(this._externalWind.speed) && !Number.isFinite(this._externalWind.bearing);
+    referenceArrow.hidden = !Number.isFinite(this._externalWind.bearing);
+    if (!referenceArrow.hidden) referenceArrow.style.transform = `rotate(${this._externalWind.bearing}deg)`;
+    const hasReferenceAtmosphere = this._renderAtmosphere(this._referenceAtmosphere, weather);
+    this._weatherReference.hidden = referenceWind.hidden && !hasReferenceAtmosphere;
     this._renderWindValues();
 
     this._renderProduction(attributes?.energy);
   }
 
   _renderProduction(energy) {
-    const signature = JSON.stringify(energy ?? null);
+    const signature = JSON.stringify([energy ?? null, this._productionPositions]);
     if (signature === this._productionSignature) return;
     this._productionSignature = signature;
     const channels = energy?.channels ?? (energy ? [energy] : []);
@@ -1039,15 +1127,26 @@ class FloreSolarisCard extends HTMLElement {
       label: energy.total_name, power: add("power"), energy: add("energy"), peak_power: add("peak_power"),
       daily: channels.every(channel => channel.daily),
     }] : channels;
+    const separate = readings.length === 2;
+    const split = separate && this._productionPositions[0] !== this._productionPositions[1];
+    const secondParent = split ? this._secondaryProduction : this._productionScreens;
+    if (this._energyGauges[1].parentElement !== secondParent) secondParent.append(this._energyGauges[1]);
     this._productionScreens.hidden = !readings.length;
-    this._productionScreens.toggleAttribute("data-separate", readings.length === 2);
+    this._secondaryProduction.hidden = !split;
+    this._productionSettings.hidden = !readings.length;
+    for (const group of this._productionGroups) group.toggleAttribute("data-separate", separate);
+    this._stage.toggleAttribute("data-dual-energy", separate);
     this._stage.toggleAttribute("data-energy", Boolean(readings.length));
     for (const [index, screen] of this._energyGauges.entries()) {
       const energy = readings[index];
       screen.hidden = !energy;
+      const picker = this._productionPositionPickers[index];
+      picker.block.hidden = !energy;
       if (!energy) continue;
       screen.toggleAttribute("data-total", total);
       const label = energy.label || `Canal ${energy.channel ?? index + 1}`;
+      picker.title.textContent = `${label} · ${POSITION_LABELS[this._productionPositions[index]]}`;
+      picker.select(this._productionPositions[index]);
       const caption = screen.querySelector(".energy-channel");
       caption.textContent = label;
       caption.title = label;
@@ -1082,6 +1181,54 @@ class FloreSolarisCard extends HTMLElement {
       rowLabel.title = label;
       row.querySelector("strong").textContent = power;
       row.querySelector("span").textContent = dailyEnergy;
+    }
+    this._queueProductionLayout();
+  }
+
+  _observeVignettes() {
+    for (const element of this._vignettes ?? []) this._productionObserver?.unobserve(element);
+    this._vignettes = [...this.shadowRoot.querySelectorAll(".custom-landscape .custom-slot")];
+    for (const element of this._vignettes) this._productionObserver?.observe(element);
+    this._queueProductionLayout();
+  }
+
+  _queueProductionLayout() {
+    if (!this.isConnected || this._productionFrame) return;
+    this._productionFrame = requestAnimationFrame(() => {
+      this._productionFrame = 0;
+      this._layoutProduction();
+    });
+  }
+
+  _layoutProduction() {
+    if (this._productionScreens.hidden || this._stage.hasAttribute("data-hide-production")) return;
+    const { left, top } = this._stage.getBoundingClientRect();
+    const originX = left + this._stage.clientLeft, originY = top + this._stage.clientTop;
+    const controls = this.shadowRoot.querySelectorAll(".instruments, .stage-tools > :not([hidden]), .views:not([hidden])");
+    const occupied = [...controls, ...this._vignettes].flatMap(element => {
+      const box = element.getBoundingClientRect();
+      return box.width && box.height ? [{
+        left: box.left - originX, right: box.right - originX,
+        top: box.top - originY, bottom: box.bottom - originY,
+      }] : [];
+    });
+    for (const [index, group] of this._productionGroups.entries()) {
+      const { width, height } = group.getBoundingClientRect();
+      if (!width || !height) continue;
+      const placement = placeOverlay(this._stage.clientWidth, this._stage.clientHeight, { width, height },
+        this._productionPositions[index], occupied);
+      if (placement) occupied.push(placement);
+      const parent = placement ? this._stage : this._productionOverflow;
+      if (group.parentElement !== parent) parent.append(group);
+      if (!placement) {
+        group.style.left = "";
+        group.style.top = "";
+        continue;
+      }
+      const x = `${placement.left}px`, y = `${placement.top}px`;
+      if (group.style.left !== x) group.style.left = x;
+      if (group.style.top !== y) group.style.top = y;
+      group.toggleAttribute("data-placed", true);
     }
   }
 
@@ -1178,6 +1325,12 @@ class FloreSolarisCard extends HTMLElement {
     const entity = this._config.entity || configuredEntity(this._hass);
     if ((entity || "") !== this._overlayEntity) {
       this._overlayEntity = entity || "";
+      this._productionPositions = ["bottom-left", "bottom-left"];
+      try {
+        const saved = JSON.parse(localStorage.getItem(`flore-solaris:production-positions:${this._overlayEntity}`) || "[]");
+        this._productionPositions = this._productionPositions.map((fallback, index) =>
+          Object.hasOwn(POSITION_LABELS, saved?.[index]) ? saved[index] : fallback);
+      } catch { /* Both cartouches start in the lower left. */ }
       this._weatherPosition.value = "summary";
       try {
         if (localStorage.getItem(`flore-solaris:weather-position:${this._overlayEntity}`) === "wind") this._weatherPosition.value = "wind";

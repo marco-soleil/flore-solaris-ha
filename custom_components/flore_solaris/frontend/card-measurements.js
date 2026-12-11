@@ -24,6 +24,34 @@ export function appendElement(parent, tag, { className, text } = {}) {
   return element;
 }
 
+export const positionGridStyles = `
+  .position-grid {
+    display: grid; width: min(153px, 100%); grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px;
+    border: 1px solid var(--line); border-radius: 8px; padding: 4px; margin-top: 6px;
+  }
+  .position-grid button { display: grid; place-items: center; min-height: 32px; border-radius: 4px; }
+  .position-grid button::before { content: ""; border: 1px solid currentColor; border-radius: 50%; width: 6px; height: 6px; }
+  .position-grid button[aria-pressed="true"] { background: var(--position-active, #285e50); color: var(--position-ink, #fff); }
+  .position-grid button[aria-pressed="true"]::before { background: currentColor; }
+`;
+
+export function addPositionGrid(parent, label, onSelect) {
+  const grid = appendElement(parent, "div", { className: "grid position-grid" });
+  grid.setAttribute("role", "group");
+  grid.setAttribute("aria-label", label);
+  for (const [slot, name] of Object.entries(POSITION_LABELS)) {
+    const button = appendElement(grid, "button");
+    button.type = "button";
+    button.title = name;
+    button.setAttribute("aria-label", name);
+    button.dataset.slot = slot;
+    button.addEventListener("click", () => onSelect(slot));
+  }
+  return position => {
+    for (const button of grid.children) button.setAttribute("aria-pressed", String(button.dataset.slot === position));
+  };
+}
+
 export function readMeasurementLayout(config) {
   const vignettes = new Map();
   for (const tile of Array.isArray(config.vignettes) ? config.vignettes : []) {

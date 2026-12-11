@@ -2,9 +2,13 @@
 
 Une carte 3D pour suivre un traqueur solaire Flore Solaris ou un modèle déjà relié à Home Assistant. Elle affiche la position du panneau, celle du soleil, l’ombre au sol, les fins de course et les mesures disponibles.
 
-## Installation
+![Carte Flore Solaris de jour avec deux jauges et les prévisions](https://raw.githubusercontent.com/marco-soleil/flore-solaris-ha/main/docs/images/flore-solaris-tableau.png)
+
+*Capture dans Home Assistant avec des valeurs de démonstration.*
 
 <!-- ha-marketplace:exclude-start -->
+
+## Installation
 [Ouvrir Flore Solaris dans Home Assistant](https://my.home-assistant.io/redirect/marketplace_repository/?owner=marco-soleil&repository=flore-solaris-ha&category=integration)
 
 1. Dans Home Assistant, ouvre **Paramètres → Marketplace → Ajouter depuis un lien** et colle l’adresse GitHub de ce dépôt.
@@ -38,13 +42,21 @@ Fais glisser la scène pour tourner autour du traqueur. L’icône de caméra ou
 
 Le ciel et l’éclairage du paysage suivent la hauteur du soleil. La position de la Lune est estimée à partir du lieu configuré dans Home Assistant et de l’heure du navigateur.
 
-Les conditions météo modifient le ciel et donnent la direction du vent. La carte utilise l’entité météo de Home Assistant et complète les prévisions avec Open-Meteo selon les données disponibles. Sans entité météo, Open-Meteo utilise le lieu configuré dans HA. Clique sur la rangée de prévisions pour alterner six heures, six demi-journées et six jours. Le navigateur mémorise la période. Dans **Détails du traqueur → Mesures météo du traqueur**, choisis le bandeau ou le cartouche du vent. Dans le bandeau, les mesures locales s’affichent sous les prévisions ou à côté du nom du lieu quand la météo extérieure est indisponible. La manche à air reflète la vitesse du vent mesurée par le traqueur ou fournie par la météo HA. Clique sur la vitesse pour changer d’unité. Choisis la source météo du site dans la page Flore Solaris ou dans l’éditeur de la carte.
+La météo du traqueur réunit le vent et les mesures de température, d’humidité et de pression de ses capteurs. Place ce bloc dans le paysage ou dans le bandeau sous la scène, depuis **Détails du traqueur → Mesures météo du traqueur**. Clique sur la vitesse pour changer d’unité.
+
+La météo et les prévisions de Home Assistant ou d’Open-Meteo s’affichent ensemble dans leur propre bloc. Ces conditions animent le ciel de la scène. Sans entité météo, Open-Meteo utilise le lieu configuré dans HA. Un clic sur les prévisions alterne entre six heures, six demi-journées et six jours. Les pictogrammes horaires suivent le jour et la nuit. Le navigateur mémorise la période.
+
+![Carte Flore Solaris de nuit sur téléphone avec un cartouche compact](https://raw.githubusercontent.com/marco-soleil/flore-solaris-ha/main/docs/images/flore-solaris-mobile.png)
+
+*Format téléphone et scène de nuit, avec des valeurs de démonstration.*
 
 Dans **Paramètres → Appareils et services → Flore Solaris**, ouvre les options du traqueur, rubrique **Puissance et énergie**. Renseigne la puissance crête en Wc pour régler la jauge. Le JSY fournit par défaut les W et les kWh du jour du canal 1. Tu peux choisir le canal 2 ou afficher les deux, avec les noms définis sur le traqueur. Dans **Affichage des deux canaux**, choisis deux jauges ou un total. En format XS, les canaux séparés partagent un cartouche compact.
 
 Pour un Shelly, un micro-onduleur ou un traqueur tiers, sélectionne les capteurs de puissance et d’énergie cumulée. Le cumul depuis le lever du soleil est calculé d’après l’historique des compteurs et le lieu configuré dans Home Assistant. Si l’index au lever manque, la carte affiche un tiret pour les kWh. Configure les capteurs d’un deuxième circuit dans **Deuxième circuit**. Les deux circuits peuvent être affichés séparément ou additionnés. Pour les capteurs HA, **Nom du total** permet de remplacer « Total c1+c2 ». Les W sont affichés sans décimale et les kWh avec une décimale.
 
 Sous **Détails du traqueur → Afficher les cartouches**, coche les blocs à afficher dans la scène.
+
+Dans **Détails du traqueur → Position de la production**, utilise la grille à neuf cases pour placer les deux cartouches séparément ou déplacer le total. La carte écarte les jauges des commandes et des vignettes existantes. Sur une carte XS, les deux canaux utilisent la case du premier canal.
 
 Le dernier traqueur choisi dans la page Flore Solaris est mémorisé par le navigateur. En mouvement, chaque vérin actif porte un témoin turquoise. Quand le traqueur signale une production faible, le repère orange apparaît au-dessus de la jauge et le message complet reste dans les infos sous la scène.
 

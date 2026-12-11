@@ -1,6 +1,7 @@
 import {
-  appendElement, DISPLAY_LABELS, measurementName, measurementValue, POSITION_LABELS, readMeasurementLayout,
-} from "./card-measurements.js";
+  addPositionGrid, appendElement, DISPLAY_LABELS, measurementName, measurementValue, POSITION_LABELS,
+  positionGridStyles, readMeasurementLayout,
+} from "./card-measurements.js?v=0.1.12";
 
 const PAGE_SIZE = 60;
 const collator = new Intl.Collator("fr", { sensitivity: "base", numeric: true });
@@ -74,14 +75,8 @@ template.innerHTML = `
     color: light-dark(#982e22, #f3b9ab);
   }
   .position summary { font-size: 13px; cursor: pointer; color: var(--accent); }
-  .grid {
-    display: grid; width: min(153px, 100%); grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px;
-    border: 1px solid var(--line); border-radius: 8px; padding: 4px; margin-top: 6px;
-  }
-  .grid button { display: grid; place-items: center; min-height: 32px; border-radius: 4px; }
-  .grid button::before { content: ""; border: 1px solid currentColor; border-radius: 50%; width: 6px; height: 6px; }
-  .grid button[aria-pressed="true"] { background: var(--accent); color: light-dark(#fff, #17352b); }
-  .grid button[aria-pressed="true"]::before { background: currentColor; }
+  :host { --position-active: var(--accent); --position-ink: light-dark(#fff, #17352b); }
+  ${positionGridStyles}
   .empty { color: var(--quiet); margin: 4px 0; }
 </style>
 <header>
@@ -347,26 +342,16 @@ export class FloreSolarisMeasurementEditor extends HTMLElement {
   _renderPositionPicker(settings, coordinate, location, display, isTile) {
     const picker = appendElement(settings, "details", { className: "position" });
     const summary = appendElement(picker, "summary");
-    const grid = appendElement(picker, "div", { className: "grid" });
-    grid.setAttribute("role", "group");
-    grid.setAttribute("aria-label", isTile ? "Position de la vignette" : "Position de la mesure");
-    for (const [slot, label] of Object.entries(POSITION_LABELS)) {
-      const key = appendElement(grid, "button");
-      key.type = "button";
-      key.title = label;
-      key.setAttribute("aria-label", label);
-      key.dataset.slot = slot;
-      key.addEventListener("click", () => {
-        coordinate.position = slot;
-        this._positionUpdates.forEach(update => update());
-        this._emit();
-      });
-    }
+    const updateGrid = addPositionGrid(picker, isTile ? "Position de la vignette" : "Position de la mesure", slot => {
+      coordinate.position = slot;
+      this._positionUpdates.forEach(update => update());
+      this._emit();
+    });
     const update = () => {
       const label = POSITION_LABELS[coordinate.position];
       location.textContent = `${display} · ${label}`;
       summary.textContent = `${isTile ? "Position de la vignette" : "Position"} · ${label}`;
-      for (const button of grid.children) button.setAttribute("aria-pressed", String(button.dataset.slot === coordinate.position));
+      updateGrid(coordinate.position);
     };
     this._positionUpdates.push(update);
     update();
