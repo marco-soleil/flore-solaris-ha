@@ -60,7 +60,6 @@ class TrackerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         entry.async_on_unload(self._energy.async_stop)
         self._wind_peak = None
         self.configuration: tuple[dict[str, Any], dict[str, Any]] | None = None
-        self._mdns: str | None = None
         self.next_config_refresh = 0.0
         self._solar: dict[str, Any] = {}
         self._next_solar_refresh = 0.0
@@ -150,10 +149,6 @@ class TrackerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 try:
                     self.configuration = await self.client.read_configuration()
                     self.next_config_refresh = monotonic() + CONFIG_REFRESH_SECONDS
-                    try:
-                        self._mdns = await self.client.read_mdns()
-                    except TrackerError:
-                        self._mdns = None
                 except TrackerAuthError:
                     raise
                 except TrackerError:
@@ -180,7 +175,6 @@ class TrackerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 **snapshot,
                 **self._solar,
                 "address": urlsplit(self.client.address).netloc,
-                "mdns": self._mdns,
                 "received_at": receipt,
                 "position_valid": True,
                 "horizontal_actuator": actuator_position(live.get("DecomptePositionHoriz")),
