@@ -1,13 +1,13 @@
-import { createSolarScene } from "./scene.js?v=0.1.19";
-import { normalizeStructureColor } from "./geometry.js?v=0.1.19";
-import { entityName, normalizeWeather, resolveWeather, weatherEntities } from "./weather.js?v=0.1.19";
-import { FORECAST_MODES, readWeather } from "./forecast.js?v=0.1.19";
-import { bearingLabel, createWindsock, WIND_UNITS } from "./windsock.js?v=0.1.19";
+import { createSolarScene } from "./scene.js?v=0.1.20";
+import { normalizeStructureColor } from "./geometry.js?v=0.1.20";
+import { entityName, normalizeWeather, resolveWeather, weatherEntities } from "./weather.js?v=0.1.20";
+import { FORECAST_MODES, readWeather } from "./forecast.js?v=0.1.20";
+import { bearingLabel, createWindsock, WIND_UNITS } from "./windsock.js?v=0.1.20";
 import {
   addPositionGrid, CardMeasurements, measurementName, measurementStyles, POSITION_LABELS, positionGridStyles,
-} from "./card-measurements.js?v=0.1.19";
-import { FloreSolarisMeasurementEditor } from "./measurement-editor.js?v=0.1.19";
-import { placeOverlay } from "./overlay-layout.js?v=0.1.19";
+} from "./card-measurements.js?v=0.1.20";
+import { FloreSolarisMeasurementEditor } from "./measurement-editor.js?v=0.1.20";
+import { placeOverlay } from "./overlay-layout.js?v=0.1.20";
 
 const format = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 2 });
 const energyFormat = new Intl.NumberFormat("fr-FR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
@@ -16,7 +16,7 @@ const displayAngle = value => Number.isFinite(value) ? `${format.format(value)}�
 const isTracker = state => state?.attributes?.flore_solaris === true;
 const trackerStates = hass => Object.values(hass?.states ?? {}).filter(isTracker);
 const configuredEntity = hass => Object.values(hass?.states ?? {}).find(isTracker)?.entity_id;
-const CARD_VERSION = "0.1.19";
+const CARD_VERSION = "0.1.20";
 const ANGLE_UNITS = new Set(["", "°", "deg", "degree", "degrees", "rad", "radian", "radians"]);
 const ATMOSPHERE_UNITS = { temperature: "°C", humidity: "%", pressure: "hPa" };
 const DETAIL_UNITS = { voltage: "V", brightness: "", enclosure_temperature: "°C" };
@@ -209,7 +209,8 @@ template.innerHTML = `
   .power-reading[hidden] + .energy-reading { margin: 0; padding: 0; border-top: 0; }
   .energy-reading .energy-value { font-size: clamp(10px, 2.8cqi, 15px); line-height: 1.2; color: #eff7f0; }
   .stage[data-hide-compass] .compass, .stage[data-hide-weather] .wind-screen,
-  ha-card:has(.stage[data-hide-production]) :is(.production-screens, .production-overflow),
+  ha-card[data-hide-production] .production-screens,
+  ha-card[data-hide-production] .production-overflow,
   .stage[data-hide-solar-times] .solar-times { display: none; }
   @container (max-width: 460px) {
     .production-screens { flex-direction: column; }
@@ -753,11 +754,13 @@ class FloreSolarisCard extends HTMLElement {
       slot.addEventListener("slotchange", () => { slot.hidden = slot.assignedElements().length === 0; });
     }
     this._stage = this.shadowRoot.querySelector(".stage");
+    this._card = this.shadowRoot.querySelector("ha-card");
     this._overlayInputs = [...this.shadowRoot.querySelectorAll("[data-overlay]")];
     for (const checkbox of this._overlayInputs) {
       checkbox.addEventListener("change", () => {
         const overlay = checkbox.dataset.overlay;
         this._stage.toggleAttribute(`data-hide-${overlay}`, !checkbox.checked);
+        if (overlay === "production") this._card.toggleAttribute("data-hide-production", !checkbox.checked);
         this._queueProductionLayout();
         try {
           localStorage.setItem(`flore-solaris:overlay:${this._overlayEntity}:${overlay}`, checkbox.checked ? "visible" : "hidden");
@@ -1421,6 +1424,7 @@ class FloreSolarisCard extends HTMLElement {
         try { checkbox.checked = localStorage.getItem(`flore-solaris:overlay:${this._overlayEntity}:${overlay}`) !== "hidden"; }
         catch { /* Cartouches start visible without browser storage. */ }
         this._stage.toggleAttribute(`data-hide-${overlay}`, !checkbox.checked);
+        if (overlay === "production") this._card.toggleAttribute("data-hide-production", !checkbox.checked);
       }
     }
     const state = entity ? this._hass.states[entity] : undefined;
