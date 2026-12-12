@@ -1,13 +1,13 @@
-import { createSolarScene } from "./scene.js?v=0.1.18";
-import { normalizeStructureColor } from "./geometry.js?v=0.1.18";
-import { entityName, normalizeWeather, resolveWeather, weatherEntities } from "./weather.js?v=0.1.18";
-import { FORECAST_MODES, readWeather } from "./forecast.js?v=0.1.18";
-import { bearingLabel, createWindsock, WIND_UNITS } from "./windsock.js?v=0.1.18";
+import { createSolarScene } from "./scene.js?v=0.1.19";
+import { normalizeStructureColor } from "./geometry.js?v=0.1.19";
+import { entityName, normalizeWeather, resolveWeather, weatherEntities } from "./weather.js?v=0.1.19";
+import { FORECAST_MODES, readWeather } from "./forecast.js?v=0.1.19";
+import { bearingLabel, createWindsock, WIND_UNITS } from "./windsock.js?v=0.1.19";
 import {
   addPositionGrid, CardMeasurements, measurementName, measurementStyles, POSITION_LABELS, positionGridStyles,
-} from "./card-measurements.js?v=0.1.18";
-import { FloreSolarisMeasurementEditor } from "./measurement-editor.js?v=0.1.18";
-import { placeOverlay } from "./overlay-layout.js?v=0.1.18";
+} from "./card-measurements.js?v=0.1.19";
+import { FloreSolarisMeasurementEditor } from "./measurement-editor.js?v=0.1.19";
+import { placeOverlay } from "./overlay-layout.js?v=0.1.19";
 
 const format = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 2 });
 const energyFormat = new Intl.NumberFormat("fr-FR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
@@ -16,7 +16,7 @@ const displayAngle = value => Number.isFinite(value) ? `${format.format(value)}�
 const isTracker = state => state?.attributes?.flore_solaris === true;
 const trackerStates = hass => Object.values(hass?.states ?? {}).filter(isTracker);
 const configuredEntity = hass => Object.values(hass?.states ?? {}).find(isTracker)?.entity_id;
-const CARD_VERSION = "0.1.18";
+const CARD_VERSION = "0.1.19";
 const ANGLE_UNITS = new Set(["", "°", "deg", "degree", "degrees", "rad", "radian", "radians"]);
 const ATMOSPHERE_UNITS = { temperature: "°C", humidity: "%", pressure: "hPa" };
 const DETAIL_UNITS = { voltage: "V", brightness: "", enclosure_temperature: "°C" };
@@ -1501,6 +1501,12 @@ class FloreSolarisCard extends HTMLElement {
     nameElement.hidden = !name;
     const address = attributes?.address ?? attributes?.friendly_name?.match(/^Flore Solaris · (.+)$/)?.[1];
     this._optionalField("address", address);
+    let mode = "";
+    if (available) {
+      if (attributes.automatic === true) mode = "Automatique";
+      else if (attributes.automatic === false) mode = "Manuel";
+      else if (manualPositionValid) mode = "Suivi";
+    }
     const driveType = attributes?.tracking_type === "combined" ? "combined" : "separate";
     const count = Number(this._config.panel_count);
     const panelCount = Number.isInteger(count) && count >= 1 && count <= 9
