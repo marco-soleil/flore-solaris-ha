@@ -59,9 +59,11 @@ Dans **Paramètres → Appareils et services → Flore Solaris**, ouvre les opti
 
 Pour un Shelly, un micro-onduleur ou un traqueur tiers, sélectionne les capteurs de puissance et d’énergie cumulée. Le cumul depuis le lever du soleil est calculé d’après l’historique des compteurs et le lieu configuré dans Home Assistant. Si l’index au lever manque, la carte affiche un tiret pour les kWh. Configure les capteurs d’un deuxième circuit dans **Deuxième circuit**. Les deux circuits peuvent être affichés séparément ou additionnés. Pour les capteurs HA, **Nom du total** permet de remplacer « Total c1+c2 ». Les W sont affichés sans décimale et les kWh avec une décimale.
 
-Sous **Détails du traqueur → Afficher les cartouches**, coche les blocs à afficher dans la scène.
+Sous **Détails du traqueur → Afficher les cartouches**, coche les blocs à afficher dans la scène. La case **Production** masque ou réaffiche les jauges, y compris si elles ont été déplacées sous le paysage faute de place. Ce choix est mémorisé par le navigateur pour chaque traqueur.
 
 Dans **Détails du traqueur → Position de la production**, utilise la grille à neuf cases pour placer les deux cartouches séparément ou déplacer le total. La carte écarte les jauges des commandes et des vignettes existantes. Sur une carte XS, les deux canaux utilisent la case du premier canal.
+
+Sur une carte XS, quand **Production** est affichée, la commande caméra se place au-dessus des horaires solaires, alignée à droite. Quand **Production** est masquée, elle revient à gauche des horaires sur la même ligne. Son carré visible est aligné en bas avec les horaires, tandis que sa zone tactile reste de 44 px.
 
 Le dernier traqueur choisi dans la page Flore Solaris est mémorisé par le navigateur. En mouvement, chaque vérin actif porte un témoin turquoise. Quand le traqueur signale une production faible, le repère orange apparaît au-dessus de la jauge et le message complet reste dans les infos sous la scène.
 
