@@ -1,13 +1,13 @@
-import { createSolarScene } from "./scene.js?v=0.1.20";
-import { normalizeStructureColor } from "./geometry.js?v=0.1.20";
-import { entityName, normalizeWeather, resolveWeather, weatherEntities } from "./weather.js?v=0.1.20";
-import { FORECAST_MODES, readWeather } from "./forecast.js?v=0.1.20";
-import { bearingLabel, createWindsock, WIND_UNITS } from "./windsock.js?v=0.1.20";
+import { createSolarScene } from "./scene.js?v=0.1.21";
+import { normalizeStructureColor } from "./geometry.js?v=0.1.21";
+import { entityName, normalizeWeather, resolveWeather, weatherEntities } from "./weather.js?v=0.1.21";
+import { FORECAST_MODES, readWeather } from "./forecast.js?v=0.1.21";
+import { bearingLabel, createWindsock, WIND_UNITS } from "./windsock.js?v=0.1.21";
 import {
   addPositionGrid, CardMeasurements, measurementName, measurementStyles, POSITION_LABELS, positionGridStyles,
-} from "./card-measurements.js?v=0.1.20";
-import { FloreSolarisMeasurementEditor } from "./measurement-editor.js?v=0.1.20";
-import { placeOverlay } from "./overlay-layout.js?v=0.1.20";
+} from "./card-measurements.js?v=0.1.21";
+import { FloreSolarisMeasurementEditor } from "./measurement-editor.js?v=0.1.21";
+import { placeOverlay } from "./overlay-layout.js?v=0.1.21";
 
 const format = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 2 });
 const energyFormat = new Intl.NumberFormat("fr-FR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
@@ -16,7 +16,7 @@ const displayAngle = value => Number.isFinite(value) ? `${format.format(value)}�
 const isTracker = state => state?.attributes?.flore_solaris === true;
 const trackerStates = hass => Object.values(hass?.states ?? {}).filter(isTracker);
 const configuredEntity = hass => Object.values(hass?.states ?? {}).find(isTracker)?.entity_id;
-const CARD_VERSION = "0.1.20";
+const CARD_VERSION = "0.1.21";
 const ANGLE_UNITS = new Set(["", "°", "deg", "degree", "degrees", "rad", "radian", "radians"]);
 const ATMOSPHERE_UNITS = { temperature: "°C", humidity: "%", pressure: "hPa" };
 const DETAIL_UNITS = { voltage: "V", brightness: "", enclosure_temperature: "°C" };
@@ -219,12 +219,11 @@ template.innerHTML = `
     .production-screens[data-separate] .energy-screen { display: none; }
     .production-screens[data-separate] .compact-production { display: grid; }
     .production-screens[data-separate][data-secondary] { display: none; }
-    .stage[data-dual-energy]:not([data-hide-production], [data-hide-solar-times]) {
-      & .stage-tools:has(.solar-times:not([hidden])) { display: grid; justify-items: start; gap: 0; }
-      & .stage-tools:has(.solar-times:not([hidden])) .camera-toggle { margin-inline-start: 24px; }
+    .stage[data-solar-times]:not([data-hide-production], [data-hide-solar-times]) {
+      & .stage-tools { display: grid; justify-items: end; gap: 0; }
       & .solar-times { gap: 2px; padding-inline: 3px; }
       & .solar-times span + span { padding-left: 3px; }
-      & .stage-tools:has(.solar-times:not([hidden])) ~ .views { bottom: 76px; }
+      & .stage-tools ~ .views { bottom: 76px; }
     }
   }
 
@@ -1355,6 +1354,7 @@ class FloreSolarisCard extends HTMLElement {
     }
     const solarTimes = root.querySelector(".solar-times");
     solarTimes.hidden = !solarTimes.querySelector("[data-optional]:not([hidden])");
+    this._stage.toggleAttribute("data-solar-times", !solarTimes.hidden);
 
     for (const [field, unit] of Object.entries(DETAIL_UNITS)) {
       const value = attributes?.[field];
