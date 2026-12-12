@@ -1,13 +1,13 @@
-import { createSolarScene } from "./scene.js?v=0.1.17";
-import { normalizeStructureColor } from "./geometry.js?v=0.1.17";
-import { entityName, normalizeWeather, resolveWeather, weatherEntities } from "./weather.js?v=0.1.17";
-import { FORECAST_MODES, readWeather } from "./forecast.js?v=0.1.17";
-import { bearingLabel, createWindsock, WIND_UNITS } from "./windsock.js?v=0.1.17";
+import { createSolarScene } from "./scene.js?v=0.1.18";
+import { normalizeStructureColor } from "./geometry.js?v=0.1.18";
+import { entityName, normalizeWeather, resolveWeather, weatherEntities } from "./weather.js?v=0.1.18";
+import { FORECAST_MODES, readWeather } from "./forecast.js?v=0.1.18";
+import { bearingLabel, createWindsock, WIND_UNITS } from "./windsock.js?v=0.1.18";
 import {
   addPositionGrid, CardMeasurements, measurementName, measurementStyles, POSITION_LABELS, positionGridStyles,
-} from "./card-measurements.js?v=0.1.17";
-import { FloreSolarisMeasurementEditor } from "./measurement-editor.js?v=0.1.17";
-import { placeOverlay } from "./overlay-layout.js?v=0.1.17";
+} from "./card-measurements.js?v=0.1.18";
+import { FloreSolarisMeasurementEditor } from "./measurement-editor.js?v=0.1.18";
+import { placeOverlay } from "./overlay-layout.js?v=0.1.18";
 
 const format = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 2 });
 const energyFormat = new Intl.NumberFormat("fr-FR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
@@ -16,7 +16,7 @@ const displayAngle = value => Number.isFinite(value) ? `${format.format(value)}�
 const isTracker = state => state?.attributes?.flore_solaris === true;
 const trackerStates = hass => Object.values(hass?.states ?? {}).filter(isTracker);
 const configuredEntity = hass => Object.values(hass?.states ?? {}).find(isTracker)?.entity_id;
-const CARD_VERSION = "0.1.17";
+const CARD_VERSION = "0.1.18";
 const ANGLE_UNITS = new Set(["", "°", "deg", "degree", "degrees", "rad", "radian", "radians"]);
 const ATMOSPHERE_UNITS = { temperature: "°C", humidity: "%", pressure: "hPa" };
 const DETAIL_UNITS = { voltage: "V", brightness: "", enclosure_temperature: "°C" };
@@ -120,7 +120,7 @@ template.innerHTML = `
   .compass-sun { width: 8px; height: 8px; border-radius: 50%; background: #ffba68; box-shadow: 0 0 0 2px #ffba6844; }
   .compass-tracker { position: absolute; left: calc(50% - 4px); bottom: 50%; width: 8px; height: 20px;
     background: #8de2bb; clip-path: polygon(50% 0, 100% 100%, 50% 82%, 0 100%); transform-origin: 50% 100%; }
-  .compass-heading { font-size: 11px; font-weight: 650; font-variant-numeric: tabular-nums; }
+  .compass-heading { white-space: nowrap; font-size: 10px; font-weight: 650; font-variant-numeric: tabular-nums; }
   .compass-legend { display: flex; gap: 7px; color: #d3e2dd; font-size: 10px; }
   .compass-legend .pv { color: #8de2bb; }
   .compass-legend .sun { color: #ffba68; }
@@ -293,7 +293,7 @@ template.innerHTML = `
   .compass [data-bearing] { font-size: 8px; }
   .compass-tracker { height: 12px; }
   .compass-sun { width: 6px; height: 6px; }
-  .compass-heading { white-space: nowrap; font-size: 10px; }
+  .compass-heading { font-size: 9px; }
   .compass-legend { gap: 3px; font-size: 8px; white-space: nowrap; }
   .wind-screen { padding: 3px 4px 5px; }
   .wind-unit { font-size: 12px; min-height: 21px; }
@@ -473,9 +473,13 @@ template.innerHTML = `
   }
   .tracker-identification > span { display: inline-flex; gap: 4px; }
   .tracker-identification strong { color: var(--primary-text-color); font-weight: 650; }
+  .tracker-identification a { color: var(--primary-color, #63c8ec); text-decoration: none; }
+  .tracker-identification a:hover { text-decoration: underline; }
   @container (max-width: 550px) {
     .detail-values { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .instruments { width: 69px; right: 5px; top: 5px; gap: 4px; }
+    .compass-heading { font-size: 10px; letter-spacing: -.3px; }
+    .compass-prefix { display: none; }
     .stage-tools { right: 5px; }
     .solar-times { font-size: 10px; }
     .compass-dial { width: 35px; }
@@ -526,7 +530,7 @@ template.innerHTML = `
           <span data-bearing="180">S</span><span data-bearing="270">O</span>
           <span class="compass-tracker"></span><span class="compass-sun" hidden></span>
         </span>
-        <span class="compass-heading"></span>
+        <span class="compass-heading"><span class="compass-prefix">Cap </span><span class="compass-angles"></span></span>
         <span class="compass-legend" aria-hidden="true"><span><b class="pv">▲</b> PV</span><span><b class="sun">●</b> Soleil</span></span>
       </div>
       <section class="wind-screen" aria-label="Météo du traqueur" hidden>
@@ -639,7 +643,6 @@ template.innerHTML = `
         <button type="button" class="tracker-control" data-control="auto" aria-label="Mode automatique">✺ <span>Auto</span></button>
         <button type="button" class="tracker-control" data-control="safety" aria-label="Position de sécurité">⬡ <span>Sécurité</span></button>
       </div><span aria-hidden="true"></span></summary>
-      <p class="official-site"><a href="https://tracker.marcosoleil.fr" target="_blank" rel="noopener noreferrer">Site officiel ↗</a></p>
       <p class="forecast-source" hidden>Données météo · <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Open-Meteo</a></p>
       <p class="details-offline" hidden>Aucune donnée du traqueur disponible.</p>
       <table class="detail-angles" aria-label="Positions du soleil, des panneaux et des vérins" hidden>
@@ -705,10 +708,8 @@ template.innerHTML = `
         <summary>Position de la production</summary>
       </details>
       <div class="tracker-identification">
-        <span><strong>Flore Solaris</strong> · Carte HA ${CARD_VERSION}</span>
-        <span data-optional="mode" hidden>Mode <strong data-field="mode"></strong></span>
+        <span><strong>Flore Solaris</strong> · Carte HA ${CARD_VERSION} · <a href="https://tracker.marcosoleil.fr" target="_blank" rel="noopener noreferrer">Site officiel ↗</a></span>
         <span data-optional="address" hidden>IP <strong data-field="address"></strong></span>
-        <span data-optional="wifi" hidden>Wi-Fi <strong data-field="wifi"></strong></span>
       </div>
     </details>
     <div class="custom-band" data-band="bottom" aria-label="Bas du bandeau" hidden></div>
@@ -1079,7 +1080,6 @@ class FloreSolarisCard extends HTMLElement {
     indicator.hidden = !reported;
     indicator.toggleAttribute("data-offline", reported && !available);
     if (!reported) {
-      this._optionalField("wifi", "");
       return;
     }
     const level = signal > -30 ? 4 : signal >= -60 ? 3 : signal >= -80 ? 2 : signal >= -90 ? 1 : 0;
@@ -1089,7 +1089,6 @@ class FloreSolarisCard extends HTMLElement {
     const reading = available ? measurement(signal, "dBm").replace("-", "−") : "indisponible";
     indicator.title = `Wi-Fi ${reading}`;
     indicator.setAttribute("aria-label", indicator.title);
-    this._optionalField("wifi", reading);
   }
 
   _renderWindValues() {
@@ -1471,7 +1470,9 @@ class FloreSolarisCard extends HTMLElement {
         const azimuth = panelAngle(azimuthState);
         const angle = panelAngle(elevationState);
         const elevation = angle === null || positionConfig.elevation_reference !== "from_flat" ? angle : 90 - angle;
-        manualPositionValid = azimuth !== null && elevation !== null && Math.abs(elevation) <= 90;
+        const combinedPosition = (positionConfig.tracking_type || basis.tracking_type) === "combined";
+        manualPositionValid = azimuth !== null && elevation !== null
+          && (combinedPosition ? elevation >= 0 && elevation <= 180 : Math.abs(elevation) <= 90);
         if (manualPositionValid && connected) {
           const timestamps = [azimuthState, elevationState].map(input => Date.parse(input.last_reported ?? input.last_updated));
           const timestamp = Math.max(...timestamps.filter(Number.isFinite), 0) / 1000;
@@ -1500,13 +1501,6 @@ class FloreSolarisCard extends HTMLElement {
     nameElement.hidden = !name;
     const address = attributes?.address ?? attributes?.friendly_name?.match(/^Flore Solaris · (.+)$/)?.[1];
     this._optionalField("address", address);
-    let mode = "";
-    if (available) {
-      if (attributes.automatic === true) mode = "Automatique";
-      else if (attributes.automatic === false) mode = "Manuel";
-      else if (manualPositionValid) mode = "Suivi";
-    }
-    this._optionalField("mode", mode);
     const driveType = attributes?.tracking_type === "combined" ? "combined" : "separate";
     const count = Number(this._config.panel_count);
     const panelCount = Number.isInteger(count) && count >= 1 && count <= 9

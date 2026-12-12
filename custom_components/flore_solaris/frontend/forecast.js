@@ -1,4 +1,4 @@
-import { SPEED_TO_KMH, weatherCondition } from "./weather.js?v=0.1.17";
+import { SPEED_TO_KMH, weatherCondition } from "./weather.js?v=0.1.18";
 
 export const FORECAST_MODES = {
   hourly: "6 prochaines heures",

@@ -67,8 +67,8 @@ Le dernier traqueur choisi dans la page Flore Solaris est mémorisé par le navi
 
 En suivi d’azimut à plat, la carte affiche la mesure et le seuil du mode nuage dans l’unité utilisée par le traqueur. Sur une carte étroite, le libellé **Seuil** garde les deux mesures sur une ligne.
 
-Le bandeau reprend le message et la couleur de l’ESP. La nuit, un voile atténue la carte et un peu plus le bandeau. Les détails gardent leur luminosité. **Détails du traqueur** affiche les angles, les horaires solaires, les mesures disponibles, le niveau Wi-Fi et l’adresse locale. Un défaut Hall repère les butées de l’axe concerné. Si une alerte concerne le coffret, son voyant s’allume et la caméra se tourne vers lui. Le symbole Wi-Fi se barre si la liaison au traqueur est interrompue.
+Le bandeau reprend le message et la couleur de l’ESP. La nuit, un voile atténue la carte et un peu plus le bandeau. Les détails gardent leur luminosité. **Détails du traqueur** affiche les angles, les horaires solaires et les mesures disponibles. Sa dernière ligne donne la version de la carte, le lien du site officiel et l’IP du traqueur. Un défaut Hall repère les butées de l’axe concerné. Si une alerte concerne le coffret, son voyant s’allume et la caméra se tourne vers lui. Le symbole Wi-Fi se barre si la liaison au traqueur est interrompue.
 
-La scène affiche les mécaniques à axes séparés et à axes combinés de type Eco-Worthy. En cas de perte des données, la carte indique le temps écoulé depuis la dernière position reçue. Le rendu utilise WebGL.
+La scène affiche les mécaniques à axes séparés et à axes combinés de type Eco-Worthy. La boussole indique l’azimut et l’élévation du traqueur ; sur une carte étroite, le mot « Cap » est masqué pour conserver la taille des chiffres et la largeur du cartouche. Les axes combinés acceptent une inclinaison jusqu’à 180°. En cas de perte des données, la carte indique le temps écoulé depuis la dernière position reçue. Le rendu utilise WebGL.
 
 L’intégration lit un Flore Solaris par HTTP sur le réseau local et les autres modèles via leurs entités existantes dans Home Assistant.

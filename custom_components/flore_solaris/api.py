@@ -70,8 +70,13 @@ def normalize_snapshot(
     motors: dict[str, Any], sensors: dict[str, Any], live: dict[str, Any]
 ) -> dict[str, Any]:
     """Normalize strings, values and optional features published by the tracker."""
+    tracking_type = {1: "separate", 2: "vertical", 3: "horizontal", 4: "combined"}.get(
+        _number(motors.get("TypeDeSuivi")), "unknown"
+    )
     track_az = _angle(live.get("trackAz"), azimuth=True)
-    track_el = _angle(live.get("trackEl"))
+    track_el = _number(live.get("trackEl")) if tracking_type == "combined" else _angle(live.get("trackEl"))
+    if tracking_type == "combined" and track_el is not None and not 0 <= track_el <= 180:
+        track_el = None
     if track_az is None or track_el is None:
         raise TrackerError("Position du traqueur absente ou invalide")
 
@@ -104,9 +109,7 @@ def normalize_snapshot(
         "tracker_elevation": track_el,
         "sun_azimuth": _angle(live.get("sunAz"), azimuth=True) if solar_valid else None,
         "sun_elevation": _angle(live.get("sunEl")) if solar_valid else None,
-        "tracking_type": {1: "separate", 2: "vertical", 3: "horizontal", 4: "combined"}.get(
-            _number(motors.get("TypeDeSuivi")), "unknown"
-        ),
+        "tracking_type": tracking_type,
         "endstops": endstops,
         "wind": wind,
         "wind_source": "local" if wind_config == 1 else "master" if wind_config == 3 else None,

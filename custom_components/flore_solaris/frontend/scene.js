@@ -1,5 +1,5 @@
 import { createTrackerGeometry, degrees, dot, ecoPanelTransform, HINGE_HEIGHT, minus, plus, times, zAxis } from "./geometry.js?v=0.1.12";
-import { moonDirection, skyDirection, SKY_FRAGMENT, SKY_VERTEX } from "./landscape.js?v=0.1.17";
+import { moonDirection, skyDirection, SKY_FRAGMENT, SKY_VERTEX } from "./landscape.js?v=0.1.18";
 
 const VIEWS = { front: { yaw: 24, pitch: 7 }, rear: { yaw: 204, pitch: -8 } };
 const wrap = angle => ((angle % 360) + 360) % 360;
@@ -235,7 +235,7 @@ export function createSolarScene(canvas, {
   const compassLabels = [...compass.querySelectorAll("[data-bearing]")];
   const trackerNeedle = compass.querySelector(".compass-tracker");
   const sunNeedle = compass.querySelector(".compass-sun");
-  const headingLabel = compass.querySelector(".compass-heading");
+  const headingLabel = compass.querySelector(".compass-angles");
   let pose, segment, sampleTime, angles, endstopPoints, cabinet, transforms, motorTransforms;
   let weather = skyWeather(null), weatherTarget = weather, weatherTransition;
   let selectedView = views.find(button => button.getAttribute("aria-pressed") === "true")?.dataset.view;
@@ -644,10 +644,10 @@ export function createSolarScene(canvas, {
     }
   }
 
-  function updateCompass(azimuth, elevation) {
+  function updateCompass(azimuth, trackerElevation, sunElevation) {
     const heading = wrap(yaw + 180);
-    const sunBearing = Number.isFinite(pose.sun_azimuth) && elevation >= 0 ? pose.sun_azimuth : null;
-    const signature = `${heading}/${azimuth}/${sunBearing}`;
+    const sunBearing = Number.isFinite(pose.sun_azimuth) && sunElevation >= 0 ? pose.sun_azimuth : null;
+    const signature = `${heading}/${azimuth}/${trackerElevation}/${sunBearing}`;
     if (signature === lastCompass) return;
     lastCompass = signature;
     const place = (element, bearing, radius) => {
@@ -659,7 +659,7 @@ export function createSolarScene(canvas, {
     trackerNeedle.style.transform = `rotate(${azimuth - heading}deg)`;
     sunNeedle.hidden = sunBearing === null;
     if (sunBearing !== null) place(sunNeedle, sunBearing, 27);
-    const label = `Cap ${String(Math.round(heading) % 360).padStart(3, "0")}°`;
+    const label = `${Math.round(azimuth) % 360}° | ${Math.round(trackerElevation)}°`;
     if (headingLabel.textContent !== label) headingLabel.textContent = label;
   }
 
@@ -710,7 +710,7 @@ export function createSolarScene(canvas, {
     drawEndstopLights();
     drawMotorLights();
     updateMarkers(axes, width, height, time);
-    updateCompass(azimuth, hasSun ? elevation : -90);
+    updateCompass(azimuth, angle, hasSun ? elevation : -90);
     if (time < segment.start + segment.duration || cameraTransition || tiltTransition
         || pendingMarkerChange || weatherTransition || weatherAnimating) {
       scheduleRender();
