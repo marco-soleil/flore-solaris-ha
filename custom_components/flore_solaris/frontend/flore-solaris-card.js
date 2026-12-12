@@ -1,13 +1,13 @@
-import { createSolarScene } from "./scene.js?v=0.1.21";
-import { normalizeStructureColor } from "./geometry.js?v=0.1.21";
-import { entityName, normalizeWeather, resolveWeather, weatherEntities } from "./weather.js?v=0.1.21";
-import { FORECAST_MODES, readWeather } from "./forecast.js?v=0.1.21";
-import { bearingLabel, createWindsock, WIND_UNITS } from "./windsock.js?v=0.1.21";
+import { createSolarScene } from "./scene.js?v=0.1.22";
+import { normalizeStructureColor } from "./geometry.js?v=0.1.22";
+import { entityName, normalizeWeather, resolveWeather, weatherEntities } from "./weather.js?v=0.1.22";
+import { FORECAST_MODES, readWeather } from "./forecast.js?v=0.1.22";
+import { bearingLabel, createWindsock, WIND_UNITS } from "./windsock.js?v=0.1.22";
 import {
   addPositionGrid, CardMeasurements, measurementName, measurementStyles, POSITION_LABELS, positionGridStyles,
-} from "./card-measurements.js?v=0.1.21";
-import { FloreSolarisMeasurementEditor } from "./measurement-editor.js?v=0.1.21";
-import { placeOverlay } from "./overlay-layout.js?v=0.1.21";
+} from "./card-measurements.js?v=0.1.22";
+import { FloreSolarisMeasurementEditor } from "./measurement-editor.js?v=0.1.22";
+import { placeOverlay } from "./overlay-layout.js?v=0.1.22";
 
 const format = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 2 });
 const energyFormat = new Intl.NumberFormat("fr-FR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
@@ -16,7 +16,7 @@ const displayAngle = value => Number.isFinite(value) ? `${format.format(value)}�
 const isTracker = state => state?.attributes?.flore_solaris === true;
 const trackerStates = hass => Object.values(hass?.states ?? {}).filter(isTracker);
 const configuredEntity = hass => Object.values(hass?.states ?? {}).find(isTracker)?.entity_id;
-const CARD_VERSION = "0.1.21";
+const CARD_VERSION = "0.1.22";
 const ANGLE_UNITS = new Set(["", "°", "deg", "degree", "degrees", "rad", "radian", "radians"]);
 const ATMOSPHERE_UNITS = { temperature: "°C", humidity: "%", pressure: "hPa" };
 const DETAIL_UNITS = { voltage: "V", brightness: "", enclosure_temperature: "°C" };
@@ -316,8 +316,8 @@ template.innerHTML = `
   .solar-times span + span { border-left: 1px solid #a9c5cc5c; padding-left: 4px; }
   .solar-times b { color: #ffcd82; font-weight: 600; }
   .camera-toggle {
-    width: 44px; height: 44px; display: grid; place-items: center;
-    padding: 0; border: 0; background: none; cursor: pointer; pointer-events: auto;
+    width: 44px; height: 44px; box-sizing: border-box; display: grid; place-items: end center;
+    padding: 0 0 6px; border: 0; background: none; cursor: pointer; pointer-events: auto;
   }
   .camera-icon {
     position: relative; display: grid; place-items: center; width: 28px; height: 25px; border-radius: 6px;
