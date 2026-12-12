@@ -1,13 +1,13 @@
-import { createSolarScene } from "./scene.js?v=0.1.22";
-import { normalizeStructureColor } from "./geometry.js?v=0.1.22";
-import { entityName, normalizeWeather, resolveWeather, weatherEntities } from "./weather.js?v=0.1.22";
-import { FORECAST_MODES, readWeather } from "./forecast.js?v=0.1.22";
-import { bearingLabel, createWindsock, WIND_UNITS } from "./windsock.js?v=0.1.22";
+import { createSolarScene } from "./scene.js?v=0.1.23";
+import { normalizeStructureColor } from "./geometry.js?v=0.1.23";
+import { entityName, normalizeWeather, resolveWeather, weatherEntities } from "./weather.js?v=0.1.23";
+import { FORECAST_MODES, readWeather } from "./forecast.js?v=0.1.23";
+import { bearingLabel, createWindsock, WIND_UNITS } from "./windsock.js?v=0.1.23";
 import {
   addPositionGrid, CardMeasurements, measurementName, measurementStyles, POSITION_LABELS, positionGridStyles,
-} from "./card-measurements.js?v=0.1.22";
-import { FloreSolarisMeasurementEditor } from "./measurement-editor.js?v=0.1.22";
-import { placeOverlay } from "./overlay-layout.js?v=0.1.22";
+} from "./card-measurements.js?v=0.1.23";
+import { FloreSolarisMeasurementEditor } from "./measurement-editor.js?v=0.1.23";
+import { placeOverlay } from "./overlay-layout.js?v=0.1.23";
 
 const format = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 2 });
 const energyFormat = new Intl.NumberFormat("fr-FR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
@@ -16,7 +16,7 @@ const displayAngle = value => Number.isFinite(value) ? `${format.format(value)}�
 const isTracker = state => state?.attributes?.flore_solaris === true;
 const trackerStates = hass => Object.values(hass?.states ?? {}).filter(isTracker);
 const configuredEntity = hass => Object.values(hass?.states ?? {}).find(isTracker)?.entity_id;
-const CARD_VERSION = "0.1.22";
+const CARD_VERSION = "0.1.23";
 const ANGLE_UNITS = new Set(["", "°", "deg", "degree", "degrees", "rad", "radian", "radians"]);
 const ATMOSPHERE_UNITS = { temperature: "°C", humidity: "%", pressure: "hPa" };
 const DETAIL_UNITS = { voltage: "V", brightness: "", enclosure_temperature: "°C" };
@@ -429,8 +429,6 @@ template.innerHTML = `
   .tracker-control[data-on="safety"] { color: #ed7474; }
   .tracker-control:disabled { opacity: .48; cursor: default; }
   .tracker-details { border-top: 1px solid var(--line); }
-  .forecast-source { margin: 0 0 6px; color: var(--quiet); font-size: 11px; }
-  .forecast-source a { color: var(--primary-text-color); }
   .tracker-details > summary {
     display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 34px;
     font-size: 12px; font-weight: 650; cursor: pointer; list-style: none;
@@ -643,7 +641,6 @@ template.innerHTML = `
         <button type="button" class="tracker-control" data-control="auto" aria-label="Mode automatique">✺ <span>Auto</span></button>
         <button type="button" class="tracker-control" data-control="safety" aria-label="Position de sécurité">⬡ <span>Sécurité</span></button>
       </div><span aria-hidden="true"></span></summary>
-      <p class="forecast-source" hidden>Données météo · <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Open-Meteo</a></p>
       <p class="details-offline" hidden>Aucune donnée du traqueur disponible.</p>
       <table class="detail-angles" aria-label="Positions du soleil, des panneaux et des vérins" hidden>
         <thead><tr><th></th><th scope="col">Azimut</th><th scope="col">Élévation</th></tr></thead>
@@ -990,7 +987,6 @@ class FloreSolarisCard extends HTMLElement {
     condition.textContent = weather?.label ?? (this._weatherPicker.value === "none" ? "Désactivée" : "Indisponible");
     const summary = root.querySelector(".weather-heading p");
     summary.title = summary.textContent.trim();
-    root.querySelector(".forecast-source").hidden = !this._forecast?.openMeteo;
     this._renderForecast();
   }
 
