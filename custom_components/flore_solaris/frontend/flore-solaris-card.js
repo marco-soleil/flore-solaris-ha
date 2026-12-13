@@ -1,13 +1,13 @@
-import { createSolarScene } from "./scene.js?v=0.1.23";
-import { normalizeStructureColor } from "./geometry.js?v=0.1.23";
-import { entityName, normalizeWeather, resolveWeather, weatherEntities } from "./weather.js?v=0.1.23";
-import { FORECAST_MODES, readWeather } from "./forecast.js?v=0.1.23";
-import { bearingLabel, createWindsock, WIND_UNITS } from "./windsock.js?v=0.1.23";
+import { createSolarScene } from "./scene.js?v=0.1.24";
+import { normalizeStructureColor } from "./geometry.js?v=0.1.24";
+import { entityName, normalizeWeather, resolveWeather, weatherEntities } from "./weather.js?v=0.1.24";
+import { FORECAST_MODES, readWeather } from "./forecast.js?v=0.1.24";
+import { bearingLabel, createWindsock, WIND_UNITS } from "./windsock.js?v=0.1.24";
 import {
   addPositionGrid, CardMeasurements, measurementName, measurementStyles, POSITION_LABELS, positionGridStyles,
-} from "./card-measurements.js?v=0.1.23";
-import { FloreSolarisMeasurementEditor } from "./measurement-editor.js?v=0.1.23";
-import { placeOverlay } from "./overlay-layout.js?v=0.1.23";
+} from "./card-measurements.js?v=0.1.24";
+import { FloreSolarisMeasurementEditor } from "./measurement-editor.js?v=0.1.24";
+import { placeOverlay } from "./overlay-layout.js?v=0.1.24";
 
 const format = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 2 });
 const energyFormat = new Intl.NumberFormat("fr-FR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
@@ -16,7 +16,7 @@ const displayAngle = value => Number.isFinite(value) ? `${format.format(value)}�
 const isTracker = state => state?.attributes?.flore_solaris === true;
 const trackerStates = hass => Object.values(hass?.states ?? {}).filter(isTracker);
 const configuredEntity = hass => Object.values(hass?.states ?? {}).find(isTracker)?.entity_id;
-const CARD_VERSION = "0.1.23";
+const CARD_VERSION = "0.1.24";
 const ANGLE_UNITS = new Set(["", "°", "deg", "degree", "degrees", "rad", "radian", "radians"]);
 const ATMOSPHERE_UNITS = { temperature: "°C", humidity: "%", pressure: "hPa" };
 const DETAIL_UNITS = { voltage: "V", brightness: "", enclosure_temperature: "°C" };
@@ -430,15 +430,15 @@ template.innerHTML = `
   .tracker-control:disabled { opacity: .48; cursor: default; }
   .tracker-details { border-top: 1px solid var(--line); }
   .tracker-details > summary {
-    display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 34px;
+    display: flex; align-items: center; justify-content: flex-start; gap: 5px; min-height: 34px;
     font-size: 12px; font-weight: 650; cursor: pointer; list-style: none;
   }
   .tracker-details > summary::-webkit-details-marker { display: none; }
-  .tracker-details > summary > span {
-    width: 6px; height: 6px; margin-right: 4px; border-right: 1.5px solid currentColor;
+  .tracker-details > summary > .tracker-details-chevron {
+    flex: none; width: 6px; height: 6px; margin-left: 2px; border-right: 1.5px solid currentColor;
     border-bottom: 1.5px solid currentColor; transform: translateY(-2px) rotate(45deg);
   }
-  .tracker-details[open] > summary > span { transform: translateY(2px) rotate(225deg); }
+  .tracker-details[open] > summary > .tracker-details-chevron { transform: translateY(2px) rotate(225deg); }
   .overlay-settings { display: flex; flex-wrap: wrap; gap: 0 12px; margin: 8px 0 0; padding: 0; border: 0; }
   .overlay-settings legend { padding: 0; font-size: 12px; font-weight: 650; }
   .overlay-settings label { display: inline-flex; align-items: center; gap: 4px; min-height: 32px; font-size: 12px; }
@@ -636,11 +636,11 @@ template.innerHTML = `
     <div class="custom-band" data-band="top" aria-label="Haut du bandeau" hidden></div>
     <div class="custom-band" data-band="middle" aria-label="Milieu du bandeau" hidden></div>
     <details class="tracker-details">
-      <summary>Détails du traqueur
+      <summary><span>Détails du traqueur</span><span class="tracker-details-chevron" aria-hidden="true"></span>
       <div class="tracker-controls" role="group" aria-label="Commandes du traqueur" hidden>
         <button type="button" class="tracker-control" data-control="auto" aria-label="Mode automatique">✺ <span>Auto</span></button>
         <button type="button" class="tracker-control" data-control="safety" aria-label="Position de sécurité">⬡ <span>Sécurité</span></button>
-      </div><span aria-hidden="true"></span></summary>
+      </div></summary>
       <p class="details-offline" hidden>Aucune donnée du traqueur disponible.</p>
       <table class="detail-angles" aria-label="Positions du soleil, des panneaux et des vérins" hidden>
         <thead><tr><th></th><th scope="col">Azimut</th><th scope="col">Élévation</th></tr></thead>
