@@ -1,5 +1,5 @@
 import { createTrackerGeometry, degrees, dot, ecoPanelTransform, HINGE_HEIGHT, minus, plus, times, zAxis } from "./geometry.js?v=0.1.12";
-import { moonDirection, skyDirection, SKY_FRAGMENT, SKY_VERTEX } from "./landscape.js?v=0.1.26";
+import { moonDirection, skyDirection, SKY_FRAGMENT, SKY_VERTEX } from "./landscape.js?v=0.1.27";
 
 const VIEWS = { front: { yaw: 24, pitch: 7 }, rear: { yaw: 204, pitch: -8 } };
 const wrap = angle => ((angle % 360) + 360) % 360;
@@ -129,6 +129,7 @@ const TRACKER_FRAGMENT = `
   precision mediump float;
   uniform vec3 lighting;
   uniform highp vec3 eye, camera;
+  uniform highp vec3 spotOrigin;
   uniform bool spotEnabled;
   uniform float spotPower;
   uniform float shadowOpacity;
@@ -146,8 +147,8 @@ const TRACKER_FRAGMENT = `
     float shadow = shadowOpacity * (1.0 - smoothstep(13.0, 90.0, distanceToCamera));
     vec3 lit = color * lighting;
     if (spotEnabled && !shadowPass) {
-      vec3 ray = worldPoint - eye;
-      vec3 axis = normalize(vec3(0.0, 0.0, 2.15) - eye);
+      vec3 ray = worldPoint - spotOrigin;
+      vec3 axis = normalize(vec3(0.0, 0.0, 2.15) - spotOrigin);
       float aim = dot(normalize(ray), axis);
       float cone = 0.18 * smoothstep(0.80, 0.96, aim)
         + 0.82 * smoothstep(0.965, 0.997, aim);
@@ -232,7 +233,7 @@ export function createSolarScene(canvas, {
     ...cameraUniforms, "sun", "moon", "meteor", "solarElevation", "weather", "weatherWind", "weatherTime", "cloudDrift",
   ]);
   const tracker = makeProgram(gl, TRACKER_VERTEX, TRACKER_FRAGMENT, [
-    ...cameraUniforms, "offset", "rotation", "shadowPass", "panelMesh", "panelCenter", "panelAcross", "panelUp", "panelNormal", "shadowOffset", "shadowSlope", "shadowOpacity", "lighting", "spotEnabled", "spotPower",
+    ...cameraUniforms, "offset", "rotation", "shadowPass", "panelMesh", "panelCenter", "panelAcross", "panelUp", "panelNormal", "shadowOffset", "shadowSlope", "shadowOpacity", "lighting", "spotEnabled", "spotPower", "spotOrigin",
   ]);
   const material = gl.getAttribLocation(tracker.program, "material");
   const skyBuffer = gl.createBuffer();
@@ -465,6 +466,9 @@ export function createSolarScene(canvas, {
     gl.uniform1i(tracker.uniform.panelMesh, false);
     gl.uniform1i(tracker.uniform.spotEnabled, spotEnabled ? 1 : 0);
     gl.uniform1f(tracker.uniform.spotPower, clamp((5 - elevation) / 20, 0.15, 1));
+    const lamp = [axes.eye[0] * .52, axes.eye[1] * .52,
+      clamp(axes.eye[2] * .55, .28, 1.35)];
+    gl.uniform3fv(tracker.uniform.spotOrigin, lamp);
     const ambient = smooth(clamp((elevation + 16) / 34, 0, 1));
     const dusk = (1 - ambient) * smooth(clamp((elevation + 10) / 13, 0, 1));
     const softLight = 1 - 0.16 * weather.shadeClouds * ambient;
@@ -478,8 +482,6 @@ export function createSolarScene(canvas, {
       const up = [-Math.sin(azimuth) * Math.sin(elevation),
         -Math.cos(azimuth) * Math.sin(elevation), Math.cos(elevation)];
       const center = [normal[0] * .22, normal[1] * .22, HINGE_HEIGHT + normal[2] * .22];
-      const lamp = [axes.eye[0] * .52, axes.eye[1] * .52,
-        clamp(axes.eye[2] * .55, .28, 1.35)];
       const fromLamp = minus(center, lamp);
       const depth = Math.max(.45, Math.abs(dot(fromLamp, normal)));
       gl.uniform2f(tracker.uniform.shadowOffset,

@@ -1,13 +1,13 @@
-import { createSolarScene } from "./scene.js?v=0.1.26";
-import { normalizeStructureColor } from "./geometry.js?v=0.1.26";
-import { entityName, normalizeWeather, resolveWeather, weatherEntities } from "./weather.js?v=0.1.26";
-import { FORECAST_MODES, readWeather } from "./forecast.js?v=0.1.26";
-import { bearingLabel, createWindsock, WIND_UNITS } from "./windsock.js?v=0.1.26";
+import { createSolarScene } from "./scene.js?v=0.1.27";
+import { normalizeStructureColor } from "./geometry.js?v=0.1.27";
+import { entityName, normalizeWeather, resolveWeather, weatherEntities } from "./weather.js?v=0.1.27";
+import { FORECAST_MODES, readWeather } from "./forecast.js?v=0.1.27";
+import { bearingLabel, createWindsock, WIND_UNITS } from "./windsock.js?v=0.1.27";
 import {
   addPositionGrid, CardMeasurements, measurementName, measurementStyles, POSITION_LABELS, positionGridStyles,
-} from "./card-measurements.js?v=0.1.26";
-import { FloreSolarisMeasurementEditor } from "./measurement-editor.js?v=0.1.26";
-import { placeOverlay } from "./overlay-layout.js?v=0.1.26";
+} from "./card-measurements.js?v=0.1.27";
+import { FloreSolarisMeasurementEditor } from "./measurement-editor.js?v=0.1.27";
+import { placeOverlay } from "./overlay-layout.js?v=0.1.27";
 
 const format = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 2 });
 const energyFormat = new Intl.NumberFormat("fr-FR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
@@ -16,7 +16,7 @@ const displayAngle = value => Number.isFinite(value) ? `${format.format(value)}�
 const isTracker = state => state?.attributes?.flore_solaris === true;
 const trackerStates = hass => Object.values(hass?.states ?? {}).filter(isTracker);
 const configuredEntity = hass => Object.values(hass?.states ?? {}).find(isTracker)?.entity_id;
-const CARD_VERSION = "0.1.26";
+const CARD_VERSION = "0.1.27";
 const ANGLE_UNITS = new Set(["", "°", "deg", "degree", "degrees", "rad", "radian", "radians"]);
 const ATMOSPHERE_UNITS = { temperature: "°C", humidity: "%", pressure: "hPa" };
 const DETAIL_UNITS = { voltage: "V", brightness: "", enclosure_temperature: "°C" };
@@ -327,9 +327,6 @@ template.innerHTML = `
   .camera-icon::before { content: ""; width: 14px; height: 10px; border: 1px solid currentColor; border-radius: 2px; }
   .camera-icon::after { content: ""; position: absolute; top: 10px; width: 4px; height: 4px; border: 1px solid currentColor; border-radius: 50%; }
   .camera-toggle[aria-expanded=true] .camera-icon { background: #274643; }
-  .spot-beam { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none;
-    opacity: 0; mix-blend-mode: screen; transition: opacity 220ms ease-out; }
-  .stage[data-spot] .spot-beam { opacity: 1; }
   .views { z-index: 1; bottom: 43px; left: auto; right: 7px; padding: 2px; gap: 1px; border-radius: 8px; }
   .views button { min-width: 39px; min-height: 41px; padding: 4px 7px; }
   .views .tilt { font-size: 15px; }
@@ -523,7 +520,6 @@ template.innerHTML = `
   </header>
   <div class="stage">
     <canvas class="tracker-view" role="img" tabindex="0" aria-label="Traqueur solaire en 3D. Glisse pour tourner la vue ou utilise les flèches."></canvas>
-    <div class="spot-beam" aria-hidden="true"><svg viewBox="0 0 320 410" preserveAspectRatio="none" width="100%" height="100%"><defs><linearGradient id="spot-beam-gradient" x1="160" y1="410" x2="160" y2="90" gradientUnits="userSpaceOnUse"><stop stop-color="#ffedb9" stop-opacity=".28"/><stop offset=".55" stop-color="#fff1cd" stop-opacity=".22"/><stop offset="1" stop-color="#fff5da" stop-opacity=".04"/></linearGradient><filter id="spot-beam-blur" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="9"/></filter></defs><path d="M153 410 Q135 290 68 128 Q160 72 252 128 Q185 290 167 410Z" fill="url(#spot-beam-gradient)" filter="url(#spot-beam-blur)"/><ellipse cx="160" cy="329" rx="77" ry="19" fill="#ffdd95" opacity=".23" filter="url(#spot-beam-blur)"/></svg></div>
     <p class="fallback" hidden>Affichage 3D indisponible sur ce navigateur.</p>
     <p class="position-hint" hidden>Choisis l’azimut et l’inclinaison du panneau dans l’éditeur de la carte.</p>
     <div class="markers" aria-hidden="true">
@@ -888,7 +884,6 @@ class FloreSolarisCard extends HTMLElement {
       this._spotToggle.setAttribute("aria-pressed", String(on));
       this._spotToggle.setAttribute("aria-label", on ? "Éteindre le spot" : "Allumer le spot");
       this._spotToggle.title = on ? "Éteindre le spot" : "Allumer le spot";
-      this._stage.toggleAttribute("data-spot", on);
       this._scene?.setSpot(on);
     });
     this._closeCameraControls = () => showCameraControls(false);
