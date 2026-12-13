@@ -1,5 +1,5 @@
 import { createTrackerGeometry, degrees, dot, ecoPanelTransform, HINGE_HEIGHT, minus, plus, times, zAxis } from "./geometry.js?v=0.1.12";
-import { moonDirection, skyDirection, SKY_FRAGMENT, SKY_VERTEX } from "./landscape.js?v=0.1.24";
+import { moonDirection, skyDirection, SKY_FRAGMENT, SKY_VERTEX } from "./landscape.js?v=0.1.26";
 
 const VIEWS = { front: { yaw: 24, pitch: 7 }, rear: { yaw: 204, pitch: -8 } };
 const wrap = angle => ((angle % 360) + 360) % 360;
@@ -111,8 +111,10 @@ const TRACKER_VERTEX = `
   uniform bool shadowPass;
   varying mediump vec3 color;
   varying mediump float distanceToCamera;
+  varying mediump vec3 worldPoint;
   void main() {
     vec3 world = rotation * position + offset;
+    worldPoint = world;
     if (shadowPass) world = vec3(world.xy - world.z * shadowSlope, 0.002);
     vec3 point = world - eye;
     float z = -dot(point, camera);
@@ -126,13 +128,41 @@ const TRACKER_VERTEX = `
 const TRACKER_FRAGMENT = `
   precision mediump float;
   uniform vec3 lighting;
+  uniform highp vec3 eye, camera;
+  uniform bool spotEnabled;
+  uniform float spotPower;
   uniform float shadowOpacity;
-  uniform bool shadowPass;
+  uniform bool shadowPass, panelMesh;
+  uniform vec3 panelCenter, panelAcross, panelUp, panelNormal;
+  uniform vec2 shadowOffset;
   varying mediump vec3 color;
   varying mediump float distanceToCamera;
+  varying mediump vec3 worldPoint;
+  float segmentDistance(vec2 p, vec2 a, vec2 b) {
+    vec2 d = b - a;
+    return length(p - (a + d * clamp(dot(p - a, d) / dot(d, d), 0.0, 1.0)));
+  }
   void main() {
     float shadow = shadowOpacity * (1.0 - smoothstep(13.0, 90.0, distanceToCamera));
-    gl_FragColor = shadowPass ? vec4(0.062, 0.10, 0.11, shadow) : vec4(color * lighting, 1.0);
+    vec3 lit = color * lighting;
+    if (spotEnabled && !shadowPass) {
+      vec3 ray = worldPoint - eye;
+      vec3 axis = normalize(vec3(0.0, 0.0, 2.15) - eye);
+      float aim = dot(normalize(ray), axis);
+      float cone = 0.18 * smoothstep(0.80, 0.96, aim)
+        + 0.82 * smoothstep(0.965, 0.997, aim);
+      float falloff = 1.0 / (1.0 + 0.025 * dot(ray, ray));
+      lit += color * vec3(3.1, 2.55, 1.75) * cone * falloff * spotPower;
+    }
+    if (spotEnabled && panelMesh && dot(worldPoint - panelCenter, panelNormal) < 0.0) {
+      vec2 p = vec2(dot(worldPoint - panelCenter, panelAcross), dot(worldPoint - panelCenter, panelUp)) - shadowOffset;
+      float post = 1.0 - smoothstep(0.038, 0.070, segmentDistance(p, vec2(0.09, -0.65), vec2(0.09, 0.68)));
+      float jack = 1.0 - smoothstep(0.030, 0.065, segmentDistance(p, vec2(-0.49, -0.10), vec2(0.13, 0.35)));
+      float brace = 1.0 - smoothstep(0.025, 0.055, segmentDistance(p, vec2(0.18, -0.17), vec2(0.64, 0.27)));
+      float shade = max(post * 0.33, max(jack * 0.29, brace * 0.24));
+      lit *= 1.0 - shade * spotPower;
+    }
+    gl_FragColor = shadowPass ? vec4(0.062, 0.10, 0.11, shadow) : vec4(lit, 1.0);
   }
 `;
 
@@ -202,7 +232,7 @@ export function createSolarScene(canvas, {
     ...cameraUniforms, "sun", "moon", "meteor", "solarElevation", "weather", "weatherWind", "weatherTime", "cloudDrift",
   ]);
   const tracker = makeProgram(gl, TRACKER_VERTEX, TRACKER_FRAGMENT, [
-    ...cameraUniforms, "offset", "rotation", "shadowPass", "shadowSlope", "shadowOpacity", "lighting",
+    ...cameraUniforms, "offset", "rotation", "shadowPass", "panelMesh", "panelCenter", "panelAcross", "panelUp", "panelNormal", "shadowOffset", "shadowSlope", "shadowOpacity", "lighting", "spotEnabled", "spotPower",
   ]);
   const material = gl.getAttribLocation(tracker.program, "material");
   const skyBuffer = gl.createBuffer();
@@ -244,7 +274,7 @@ export function createSolarScene(canvas, {
   let cameraNeedsPreset = cameraState?.needsPreset ?? true;
   let cameraTransition, tiltTransition;
   let latitude, longitude, nextMoonUpdate = 0, moon = [0, 0, -1];
-  let frame = 0, visible = true, disposed = false;
+  let frame = 0, visible = true, disposed = false, spotEnabled = false;
   let width = 0, height = 0, skyTime = 0, cloudOffset = 0, lastSkyFrame = null;
   let lastReceipt, receptionPulse;
   let pointer, nextMeteor = 0, meteor;
@@ -432,12 +462,40 @@ export function createSolarScene(canvas, {
     }
     gl.enable(gl.DEPTH_TEST);
     gl.uniform1i(tracker.uniform.shadowPass, false);
+    gl.uniform1i(tracker.uniform.panelMesh, false);
+    gl.uniform1i(tracker.uniform.spotEnabled, spotEnabled ? 1 : 0);
+    gl.uniform1f(tracker.uniform.spotPower, clamp((5 - elevation) / 20, 0.15, 1));
     const ambient = smooth(clamp((elevation + 16) / 34, 0, 1));
     const dusk = (1 - ambient) * smooth(clamp((elevation + 10) / 13, 0, 1));
     const softLight = 1 - 0.16 * weather.shadeClouds * ambient;
     gl.uniform3f(tracker.uniform.lighting, (0.59 + 0.41 * ambient + 0.15 * dusk) * softLight,
       (0.67 + 0.33 * ambient) * softLight, (0.84 + 0.16 * ambient - 0.12 * dusk) * softLight);
-    drawParts();
+    if (spotEnabled && !combined) {
+      const azimuth = degrees(angles[0]), elevation = degrees(angles[1]);
+      const normal = [Math.sin(azimuth) * Math.cos(elevation),
+        Math.cos(azimuth) * Math.cos(elevation), Math.sin(elevation)];
+      const across = [-Math.cos(azimuth), Math.sin(azimuth), 0];
+      const up = [-Math.sin(azimuth) * Math.sin(elevation),
+        -Math.cos(azimuth) * Math.sin(elevation), Math.cos(elevation)];
+      const center = [normal[0] * .22, normal[1] * .22, HINGE_HEIGHT + normal[2] * .22];
+      const lamp = [axes.eye[0] * .52, axes.eye[1] * .52,
+        clamp(axes.eye[2] * .55, .28, 1.35)];
+      const fromLamp = minus(center, lamp);
+      const depth = Math.max(.45, Math.abs(dot(fromLamp, normal)));
+      gl.uniform2f(tracker.uniform.shadowOffset,
+        clamp(dot(fromLamp, across) * .28 / depth, -.5, .5),
+        clamp(dot(fromLamp, up) * .85 / depth, -.65, .65));
+      gl.uniform3fv(tracker.uniform.panelCenter, center);
+      gl.uniform3fv(tracker.uniform.panelAcross, across);
+      gl.uniform3fv(tracker.uniform.panelUp, up);
+      gl.uniform3fv(tracker.uniform.panelNormal, normal);
+      drawMesh(parts[0], transforms[0]);
+      drawMesh(parts[1], transforms[1]);
+      gl.uniform1i(tracker.uniform.panelMesh, true);
+      drawMesh(parts[2], transforms[2]);
+      gl.uniform1i(tracker.uniform.panelMesh, false);
+      drawMesh(links, transforms[3]);
+    } else drawParts();
   }
 
   function drawEndstopLights() {
@@ -799,6 +857,10 @@ export function createSolarScene(canvas, {
   intersection.observe(canvas);
 
   return {
+    setSpot(enabled) {
+      spotEnabled = Boolean(enabled);
+      scheduleRender();
+    },
     getCamera() {
       return { yaw, pitch, needsPreset: cameraNeedsPreset || Boolean(cameraTransition) };
     },

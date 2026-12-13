@@ -1,13 +1,13 @@
-import { createSolarScene } from "./scene.js?v=0.1.24";
-import { normalizeStructureColor } from "./geometry.js?v=0.1.24";
-import { entityName, normalizeWeather, resolveWeather, weatherEntities } from "./weather.js?v=0.1.24";
-import { FORECAST_MODES, readWeather } from "./forecast.js?v=0.1.24";
-import { bearingLabel, createWindsock, WIND_UNITS } from "./windsock.js?v=0.1.24";
+import { createSolarScene } from "./scene.js?v=0.1.26";
+import { normalizeStructureColor } from "./geometry.js?v=0.1.26";
+import { entityName, normalizeWeather, resolveWeather, weatherEntities } from "./weather.js?v=0.1.26";
+import { FORECAST_MODES, readWeather } from "./forecast.js?v=0.1.26";
+import { bearingLabel, createWindsock, WIND_UNITS } from "./windsock.js?v=0.1.26";
 import {
   addPositionGrid, CardMeasurements, measurementName, measurementStyles, POSITION_LABELS, positionGridStyles,
-} from "./card-measurements.js?v=0.1.24";
-import { FloreSolarisMeasurementEditor } from "./measurement-editor.js?v=0.1.24";
-import { placeOverlay } from "./overlay-layout.js?v=0.1.24";
+} from "./card-measurements.js?v=0.1.26";
+import { FloreSolarisMeasurementEditor } from "./measurement-editor.js?v=0.1.26";
+import { placeOverlay } from "./overlay-layout.js?v=0.1.26";
 
 const format = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 2 });
 const energyFormat = new Intl.NumberFormat("fr-FR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
@@ -16,7 +16,7 @@ const displayAngle = value => Number.isFinite(value) ? `${format.format(value)}�
 const isTracker = state => state?.attributes?.flore_solaris === true;
 const trackerStates = hass => Object.values(hass?.states ?? {}).filter(isTracker);
 const configuredEntity = hass => Object.values(hass?.states ?? {}).find(isTracker)?.entity_id;
-const CARD_VERSION = "0.1.24";
+const CARD_VERSION = "0.1.26";
 const ANGLE_UNITS = new Set(["", "°", "deg", "degree", "degrees", "rad", "radian", "radians"]);
 const ATMOSPHERE_UNITS = { temperature: "°C", humidity: "%", pressure: "hPa" };
 const DETAIL_UNITS = { voltage: "V", brightness: "", enclosure_temperature: "°C" };
@@ -108,10 +108,11 @@ template.innerHTML = `
   button[aria-pressed="true"] { background: var(--selected); color: var(--selected-ink); }
   .instruments { position: absolute; top: 10px; right: 10px; width: 116px; display: grid; gap: 7px; pointer-events: none; }
   .compass, .wind-screen, .energy-screen { border: 1px solid #d5edf152; border-radius: 12px;
-    background: #122126eb; color: #e7f2ee; }
+    background: var(--cartouche-background, #122126eb); color: #e7f2ee;
+    text-shadow: var(--cartouche-text-shadow, none); }
   .compass { display: grid; justify-items: center; gap: 5px; padding: 6px 8px; }
   .compass-dial { position: relative; width: 77px; aspect-ratio: 1; border: 1px solid #a9c5cc70;
-    border-radius: 50%; background: radial-gradient(circle, transparent 57%, #a9c5cc27 58%, transparent 60%); }
+    border-radius: 50%; background: var(--cartouche-dial-background, radial-gradient(circle, transparent 57%, #a9c5cc27 58%, transparent 60%)); }
   .compass-dial::before { content: ""; position: absolute; top: -4px; left: calc(50% - 3px);
     border: 3px solid transparent; border-top-color: #edf5f2; }
   .compass [data-bearing], .compass-sun { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); }
@@ -182,7 +183,8 @@ template.innerHTML = `
     display: none; grid-template-columns: minmax(0, auto) max-content max-content; column-gap: 5px;
     box-sizing: border-box; max-width: min(185px, calc(100cqi - 12px));
     padding: 2px 4px; white-space: nowrap;
-    border: 1px solid #d5edf152; border-radius: 6px; background: #122126eb; color: #e7f2ee;
+    border: 1px solid #d5edf152; border-radius: 6px; background: var(--cartouche-background, #122126eb); color: #e7f2ee;
+    text-shadow: var(--cartouche-text-shadow, none);
     font-variant-numeric: tabular-nums;
   }
   .compact-production > div {
@@ -208,6 +210,9 @@ template.innerHTML = `
   .energy-screen .energy-reading { margin: 2px 0 0; padding: 2px 0 0; border-top: 1px solid #a9c5cc42; }
   .power-reading[hidden] + .energy-reading { margin: 0; padding: 0; border-top: 0; }
   .energy-reading .energy-value { font-size: clamp(10px, 2.8cqi, 15px); line-height: 1.2; color: #eff7f0; }
+  .windsock, .power-gauge svg, .compass-tracker, .compass-sun, .atmosphere svg {
+    filter: var(--cartouche-object-shadow, none);
+  }
   .stage[data-hide-compass] .compass, .stage[data-hide-weather] .wind-screen,
   ha-card[data-hide-production] .production-screens,
   ha-card[data-hide-production] .production-overflow,
@@ -219,12 +224,8 @@ template.innerHTML = `
     .production-screens[data-separate] .energy-screen { display: none; }
     .production-screens[data-separate] .compact-production { display: grid; }
     .production-screens[data-separate][data-secondary] { display: none; }
-    .stage[data-solar-times]:not([data-hide-production], [data-hide-solar-times]) {
-      & .stage-tools { display: grid; justify-items: end; gap: 0; }
-      & .solar-times { gap: 2px; padding-inline: 3px; }
-      & .solar-times span + span { padding-left: 3px; }
-      & .stage-tools ~ .views { bottom: 76px; }
-    }
+    .solar-times { gap: 2px; padding-inline: 3px; }
+    .solar-times span + span { padding-left: 3px; }
   }
 
   .stage .tracker-view, .stage[data-wind] .tracker-view, .stage[data-energy] .tracker-view {
@@ -305,8 +306,8 @@ template.innerHTML = `
   .atmosphere svg { flex: 0 0 11px; height: 12px; color: #a9dec9; }
   .atmosphere span { color: #e7f2ee; line-height: 1.4; font-size: 10px; white-space: nowrap; font-variant-numeric: tabular-nums; }
   .stage-tools {
-    position: absolute; bottom: 0; right: 7px; display: flex; align-items: flex-end;
-    gap: 3px; pointer-events: none;
+    position: absolute; bottom: 0; right: 7px; display: flex; flex-direction: row-reverse; align-items: flex-end;
+    gap: 2px; pointer-events: none;
   }
   .solar-times {
     display: flex; align-items: center; gap: 4px; width: max-content; margin-bottom: 6px;
@@ -316,7 +317,7 @@ template.innerHTML = `
   .solar-times span + span { border-left: 1px solid #a9c5cc5c; padding-left: 4px; }
   .solar-times b { color: #ffcd82; font-weight: 600; }
   .camera-toggle {
-    width: 44px; height: 44px; box-sizing: border-box; display: grid; place-items: end center;
+    width: 36px; height: 44px; box-sizing: border-box; display: grid; place-items: end center;
     padding: 0 0 6px; border: 0; background: none; cursor: pointer; pointer-events: auto;
   }
   .camera-icon {
@@ -326,10 +327,18 @@ template.innerHTML = `
   .camera-icon::before { content: ""; width: 14px; height: 10px; border: 1px solid currentColor; border-radius: 2px; }
   .camera-icon::after { content: ""; position: absolute; top: 10px; width: 4px; height: 4px; border: 1px solid currentColor; border-radius: 50%; }
   .camera-toggle[aria-expanded=true] .camera-icon { background: #274643; }
+  .spot-beam { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none;
+    opacity: 0; mix-blend-mode: screen; transition: opacity 220ms ease-out; }
+  .stage[data-spot] .spot-beam { opacity: 1; }
   .views { z-index: 1; bottom: 43px; left: auto; right: 7px; padding: 2px; gap: 1px; border-radius: 8px; }
   .views button { min-width: 39px; min-height: 41px; padding: 4px 7px; }
   .views .tilt { font-size: 15px; }
   .views button:disabled { opacity: .35; cursor: default; }
+  .views .spot-toggle { display: grid; place-items: center; min-width: 39px; min-height: 41px;
+    padding: 4px 7px; border-left: 1px solid #68817b88; cursor: pointer; }
+  .spot-toggle svg { width: 21px; height: 21px; color: #d3ded9; }
+  .views .spot-toggle[aria-pressed="true"] { background: #594323; }
+  .spot-toggle[aria-pressed="true"] svg { color: #ffe2a2; filter: drop-shadow(0 0 5px #ffe2a2); }
   .stage[data-no-position] .camera-toggle { display: none; }
   footer { display: grid; gap: 5px; padding: 8px 10px; background: var(--footer-surface); }
   footer:not(:has(> :not([hidden]))) { display: none; }
@@ -443,6 +452,11 @@ template.innerHTML = `
   .overlay-settings legend { padding: 0; font-size: 12px; font-weight: 650; }
   .overlay-settings label { display: inline-flex; align-items: center; gap: 4px; min-height: 32px; font-size: 12px; }
   .overlay-settings input { margin: 0; accent-color: #bce3d3; }
+  .cartouche-background-settings { margin: 8px 0; padding: 7px 9px; border: 1px solid var(--line); border-radius: 7px; }
+  .cartouche-background-settings legend { padding: 0 4px; font-size: 12px; font-weight: 650; }
+  .cartouche-background-range { display: block; width: 100%; min-height: 34px; margin: 0; accent-color: #bce3d3; cursor: pointer; }
+  .cartouche-background-scale { display: flex; justify-content: space-between; gap: 5px; color: var(--quiet); font-size: 10px; }
+  .cartouche-background-settings output { display: block; margin-top: 5px; font-size: 11px; }
   .tracker-weather-position { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 12px; }
   .production-positions { margin-top: 7px; font-size: 12px; }
   .production-positions .position-grid button { background: var(--footer-surface); border: 1px solid var(--line); }
@@ -509,6 +523,7 @@ template.innerHTML = `
   </header>
   <div class="stage">
     <canvas class="tracker-view" role="img" tabindex="0" aria-label="Traqueur solaire en 3D. Glisse pour tourner la vue ou utilise les flèches."></canvas>
+    <div class="spot-beam" aria-hidden="true"><svg viewBox="0 0 320 410" preserveAspectRatio="none" width="100%" height="100%"><defs><linearGradient id="spot-beam-gradient" x1="160" y1="410" x2="160" y2="90" gradientUnits="userSpaceOnUse"><stop stop-color="#ffedb9" stop-opacity=".28"/><stop offset=".55" stop-color="#fff1cd" stop-opacity=".22"/><stop offset="1" stop-color="#fff5da" stop-opacity=".04"/></linearGradient><filter id="spot-beam-blur" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="9"/></filter></defs><path d="M153 410 Q135 290 68 128 Q160 72 252 128 Q185 290 167 410Z" fill="url(#spot-beam-gradient)" filter="url(#spot-beam-blur)"/><ellipse cx="160" cy="329" rx="77" ry="19" fill="#ffdd95" opacity=".23" filter="url(#spot-beam-blur)"/></svg></div>
     <p class="fallback" hidden>Affichage 3D indisponible sur ce navigateur.</p>
     <p class="position-hint" hidden>Choisis l’azimut et l’inclinaison du panneau dans l’éditeur de la carte.</p>
     <div class="markers" aria-hidden="true">
@@ -606,6 +621,7 @@ template.innerHTML = `
       <button type="button" data-view="rear" aria-pressed="false">Dos</button>
       <button class="tilt" type="button" data-tilt="-4" aria-label="Descendre la vue" title="Descendre la vue">↓</button>
       <button class="tilt" type="button" data-tilt="4" aria-label="Monter la vue" title="Monter la vue">↑</button>
+      <button class="spot-toggle" type="button" aria-pressed="false" aria-label="Allumer le spot" title="Allumer le spot"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 12.5a5 5 0 1 1 7 0c-.8.8-1 1.5-1.1 2.2H7.6c-.1-.7-.3-1.4-1.1-2.2Z"/><path d="M8 17h4M8.8 19h2.4"/></svg></button>
     </div>
   </div>
   <footer>
@@ -689,6 +705,13 @@ template.innerHTML = `
         <label><input type="checkbox" data-overlay="production" checked> Production</label>
         <label><input type="checkbox" data-overlay="solar-times" checked> Horaires solaires</label>
       </fieldset>
+      <fieldset class="cartouche-background-settings">
+        <legend>Fond des cartouches</legend>
+        <input class="cartouche-background-range" type="range" min="0" max="100" step="1" value="0"
+          aria-label="Fond des cartouches : opaque, transparent ou blanc léger">
+        <div class="cartouche-background-scale"><span>Opaque</span><span>Transparent</span><span>Blanc léger</span></div>
+        <output>Opaque</output>
+      </fieldset>
       <label class="tracker-weather-position">Cartouche Vent
         <select class="wind-position">
           <option value="scene">Dans le paysage</option>
@@ -751,6 +774,14 @@ class FloreSolarisCard extends HTMLElement {
     }
     this._stage = this.shadowRoot.querySelector(".stage");
     this._card = this.shadowRoot.querySelector("ha-card");
+    this._backgroundRange = this.shadowRoot.querySelector(".cartouche-background-range");
+    this._backgroundOutput = this.shadowRoot.querySelector(".cartouche-background-settings output");
+    this._backgroundRange.addEventListener("input", () => this._setCartoucheBackground(Number(this._backgroundRange.value)));
+    this._backgroundRange.addEventListener("change", () => {
+      try {
+        localStorage.setItem(`flore-solaris:cartouche-background:${this._overlayEntity}`, this._backgroundRange.value);
+      } catch { /* The selected background still works during the current session. */ }
+    });
     this._overlayInputs = [...this.shadowRoot.querySelectorAll("[data-overlay]")];
     for (const checkbox of this._overlayInputs) {
       checkbox.addEventListener("change", () => {
@@ -851,6 +882,15 @@ class FloreSolarisCard extends HTMLElement {
       controls.hidden = !open;
     };
     camera.addEventListener("click", () => showCameraControls(controls.hidden));
+    this._spotToggle = this.shadowRoot.querySelector(".spot-toggle");
+    this._spotToggle.addEventListener("click", () => {
+      const on = this._spotToggle.getAttribute("aria-pressed") !== "true";
+      this._spotToggle.setAttribute("aria-pressed", String(on));
+      this._spotToggle.setAttribute("aria-label", on ? "Éteindre le spot" : "Allumer le spot");
+      this._spotToggle.title = on ? "Éteindre le spot" : "Allumer le spot";
+      this._stage.toggleAttribute("data-spot", on);
+      this._scene?.setSpot(on);
+    });
     this._closeCameraControls = () => showCameraControls(false);
     this._canvas.addEventListener("pointerdown", this._closeCameraControls);
     this._stage.addEventListener("keydown", event => {
@@ -939,6 +979,7 @@ class FloreSolarisCard extends HTMLElement {
       console.error("Flore Solaris", error);
     }
     this._canvas.hidden = !this._scene;
+    this._scene?.setSpot(this._spotToggle.getAttribute("aria-pressed") === "true");
     this.shadowRoot.querySelector(".camera-toggle").hidden = !this._scene;
     if (!this._scene) this._closeCameraControls();
     this.shadowRoot.querySelector(".fallback").hidden = Boolean(this._scene);
@@ -1274,6 +1315,24 @@ class FloreSolarisCard extends HTMLElement {
     });
   }
 
+  _setCartoucheBackground(value) {
+    const position = Number.isFinite(value) ? Math.min(100, Math.max(0, Math.round(value))) : 0;
+    this._backgroundRange.value = String(position);
+    const darkAlpha = position <= 50 ? Math.round(235 * (1 - position / 50)) : 0;
+    const whiteAlpha = position > 50 ? Math.round(64 * ((position - 50) / 50)) : 0;
+    const background = position === 0 ? "#122126eb" : position === 50 ? "transparent"
+      : position < 50 ? `rgba(18, 33, 38, ${(darkAlpha / 255).toFixed(3)})`
+        : `rgba(255, 255, 255, ${(whiteAlpha / 255).toFixed(3)})`;
+    this._card.style.setProperty("--cartouche-background", background);
+    this._card.style.setProperty("--cartouche-dial-background", position === 0
+      ? "radial-gradient(circle, transparent 57%, #a9c5cc27 58%, transparent 60%)" : "transparent");
+    this._card.style.setProperty("--cartouche-text-shadow", position === 0 ? "none" : "0 1px 3px #000e, 0 0 5px #000b");
+    this._card.style.setProperty("--cartouche-object-shadow", position === 0 ? "none" : "drop-shadow(0 1px 2px #000d)");
+    this._backgroundOutput.textContent = position === 0 ? "Opaque"
+      : position < 50 ? `Sombre · ${Math.round(darkAlpha / 2.55)} %`
+        : position === 50 ? "Transparent" : `Blanc léger · ${Math.round(whiteAlpha / 2.55)} %`;
+  }
+
   _layoutProduction() {
     if (this._productionScreens.hidden || this._stage.hasAttribute("data-hide-production")) return;
     const { left, top } = this._stage.getBoundingClientRect();
@@ -1350,7 +1409,6 @@ class FloreSolarisCard extends HTMLElement {
     }
     const solarTimes = root.querySelector(".solar-times");
     solarTimes.hidden = !solarTimes.querySelector("[data-optional]:not([hidden])");
-    this._stage.toggleAttribute("data-solar-times", !solarTimes.hidden);
 
     for (const [field, unit] of Object.entries(DETAIL_UNITS)) {
       const value = attributes?.[field];
@@ -1400,6 +1458,10 @@ class FloreSolarisCard extends HTMLElement {
     const entity = this._config.entity || configuredEntity(this._hass);
     if ((entity || "") !== this._overlayEntity) {
       this._overlayEntity = entity || "";
+      let background = 0;
+      try { background = Number(localStorage.getItem(`flore-solaris:cartouche-background:${this._overlayEntity}`) ?? 0); }
+      catch { /* Opaque remains the default without browser storage. */ }
+      this._setCartoucheBackground(background);
       this._productionPositions = ["bottom-left", "bottom-left"];
       try {
         const saved = JSON.parse(localStorage.getItem(`flore-solaris:production-positions:${this._overlayEntity}`) || "[]");
