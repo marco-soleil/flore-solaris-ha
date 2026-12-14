@@ -1,5 +1,6 @@
 import { createTrackerGeometry, degrees, dot, ecoPanelTransform, HINGE_HEIGHT, minus, plus, times, zAxis } from "./geometry.js?v=0.1.12";
 import { moonDirection, skyDirection, SKY_FRAGMENT, SKY_VERTEX } from "./landscape.js?v=0.1.27";
+import { createIgnTerrain } from "./ign-terrain.js?v=0.1.28";
 
 const VIEWS = { front: { yaw: 24, pitch: 7 }, rear: { yaw: 204, pitch: -8 } };
 const wrap = angle => ((angle % 360) + 360) % 360;
@@ -286,6 +287,7 @@ export function createSolarScene(canvas, {
   const directions = { east: "E", west: "O", north: "N", south: "S" };
   let lastDiagnostics = "";
   let activeCabinetAlerts = [];
+  let ignTerrain = null;
 
   function at(time) {
     const fraction = clamp((time - segment.start) / segment.duration, 0, 1);
@@ -766,6 +768,7 @@ export function createSolarScene(canvas, {
     gl.viewport(0, 0, pixelsX, pixelsY);
     gl.clear(gl.DEPTH_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
     drawSky(axes, sun, elevation, time);
+    ignTerrain?.draw(axes, elevation);
     drawTracker(axes, sun, elevation);
     drawEndstopLights();
     drawMotorLights();
@@ -859,6 +862,13 @@ export function createSolarScene(canvas, {
   intersection.observe(canvas);
 
   return {
+    setIgnTerrain(grid, nearBuffer, outerGrid, closeGrid, options = {}) {
+      ignTerrain?.dispose();
+      ignTerrain = grid && nearBuffer
+        ? createIgnTerrain(gl, grid, nearBuffer, outerGrid, closeGrid, options) : null;
+      ignTerrain?.setDistanceScale(options.distanceScale ?? .6);
+      scheduleRender();
+    },
     setSpot(enabled) {
       spotEnabled = Boolean(enabled);
       scheduleRender();
@@ -915,6 +925,7 @@ export function createSolarScene(canvas, {
     },
     dispose() {
       disposed = true;
+      ignTerrain?.dispose();
       diagnosticLayer.replaceChildren();
       receptionPulse?.cancel();
       reception.hidden = true;

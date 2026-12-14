@@ -34,10 +34,12 @@ class FloreSolarisSensor(CoordinatorEntity[TrackerCoordinator | EntityTrackerCoo
         "pressure", "enclosure_temperature", "brightness", "uptime", "wifi_signal",
         "horizontal_actuator", "vertical_actuator", "information", "diagnostics", "cabinet_alerts",
         "horizontal_active", "vertical_active", "cloud_light",
+        "terrain_entry_id",
     })
 
     def __init__(self, entry: TrackerConfigEntry) -> None:
         super().__init__(entry.runtime_data)
+        self._entry_id = entry.entry_id
         is_entity_tracker = CONF_ENTITIES in entry.data
         self._position_from_card = is_entity_tracker and CONF_ADDRESS in entry.data
         identifier = entry.entry_id if is_entity_tracker else entry.unique_id or entry.entry_id
@@ -82,6 +84,8 @@ class FloreSolarisSensor(CoordinatorEntity[TrackerCoordinator | EntityTrackerCoo
             if reference := options.get(key):
                 display[key] = er.async_resolve_entity_id(registry, reference) or reference
         attributes = {"flore_solaris": True, **self.coordinator.data, "display_options": display}
+        if isinstance(self.coordinator, TrackerCoordinator):
+            attributes["terrain_entry_id"] = self._entry_id
         if self._position_from_card:
             attributes["position_from_card"] = True
         return attributes

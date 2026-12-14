@@ -1,4 +1,4 @@
-import { createSolarScene } from "./scene.js?v=0.1.27";
+import { createSolarScene } from "./scene.js?v=0.1.28";
 import { normalizeStructureColor } from "./geometry.js?v=0.1.27";
 import { entityName, normalizeWeather, resolveWeather, weatherEntities } from "./weather.js?v=0.1.27";
 import { FORECAST_MODES, readWeather } from "./forecast.js?v=0.1.27";
@@ -16,7 +16,24 @@ const displayAngle = value => Number.isFinite(value) ? `${format.format(value)}�
 const isTracker = state => state?.attributes?.flore_solaris === true;
 const trackerStates = hass => Object.values(hass?.states ?? {}).filter(isTracker);
 const configuredEntity = hass => Object.values(hass?.states ?? {}).find(isTracker)?.entity_id;
-const CARD_VERSION = "0.1.27";
+const CARD_VERSION = "0.1.28";
+function terrainNearBuffer(close) {
+  const { size, step_m: step, altitudes_m: heights } = close;
+  const at = (x, y) => {
+    const column = Math.max(0, Math.min(size - 1.001, (size - 1) / 2 + x / step));
+    const row = Math.max(0, Math.min(size - 1.001, (size - 1) / 2 - y / step));
+    const left = Math.floor(column), top = Math.floor(row), fx = column - left, fy = row - top;
+    return heights[top * size + left] * (1 - fx) * (1 - fy)
+      + heights[top * size + left + 1] * fx * (1 - fy)
+      + heights[(top + 1) * size + left] * (1 - fx) * fy
+      + heights[(top + 1) * size + left + 1] * fx * fy;
+  };
+  const buffer = new Float32Array(256 * 256);
+  for (let row = 0; row < 256; row++) for (let col = 0; col < 256; col++) {
+    buffer[row * 256 + col] = at((col - 128) * .44, (128 - row) * .477);
+  }
+  return buffer.buffer;
+}
 const ANGLE_UNITS = new Set(["", "°", "deg", "degree", "degrees", "rad", "radian", "radians"]);
 const ATMOSPHERE_UNITS = { temperature: "°C", humidity: "%", pressure: "hPa" };
 const DETAIL_UNITS = { voltage: "V", brightness: "", enclosure_temperature: "°C" };
@@ -960,6 +977,7 @@ class FloreSolarisCard extends HTMLElement {
     const cameraState = driveType === this._sceneType ? this._scene?.getCamera() : undefined;
     this._scene?.dispose();
     this._scene = null;
+    this._terrainApplied = "";
     this._sceneType = driveType;
     try {
       this._scene = createSolarScene(this._canvas, {
@@ -978,6 +996,51 @@ class FloreSolarisCard extends HTMLElement {
     this.shadowRoot.querySelector(".camera-toggle").hidden = !this._scene;
     if (!this._scene) this._closeCameraControls();
     this.shadowRoot.querySelector(".fallback").hidden = Boolean(this._scene);
+  }
+
+  _syncTerrain(entryId) {
+    this._terrainRequestedEntry = entryId;
+    if (!this._scene) return;
+    const mode = this._config?.landscape_mode === "ign" && entryId ? "ign" : "simulated";
+    const key = mode === "ign"
+      ? `${entryId}|${this._config.terrain_vegetation !== false}|${this._config.terrain_distance ?? .6}`
+      : "simulated";
+    if (this._terrainApplied === key) return;
+    if (mode === "simulated") {
+      this._scene.setIgnTerrain(null);
+      this._terrainApplied = key;
+      return;
+    }
+    if (this._terrainData?.entryId === entryId) {
+      try {
+        const { close, middle, outer } = this._terrainData.payload;
+        this._scene.setIgnTerrain(middle, terrainNearBuffer(close), outer, close, {
+          vegetated: this._config.terrain_vegetation !== false,
+          distanceScale: Number(this._config.terrain_distance ?? .6),
+        });
+        this._terrainApplied = key;
+      } catch (error) {
+        console.error("Flore Solaris : relief IGN", error);
+      }
+      return;
+    }
+    if (this._terrainLoadingKey === entryId) return;
+    if (this._terrainErrorEntry === entryId && Date.now() < this._terrainRetryAt) return;
+    this._terrainLoadingKey = entryId;
+    this._hass.callApi("GET", `flore_solaris/terrain/${encodeURIComponent(entryId)}`)
+      .then(payload => {
+        this._terrainData = { entryId, payload };
+        this._terrainLoadingKey = null;
+        this._terrainErrorEntry = null;
+        if (this.isConnected && this._config?.landscape_mode === "ign"
+            && this._terrainRequestedEntry === entryId) this._syncTerrain(entryId);
+      })
+      .catch(error => {
+        this._terrainLoadingKey = null;
+        this._terrainErrorEntry = entryId;
+        this._terrainRetryAt = Date.now() + 300_000;
+        console.warn("Flore Solaris : relief IGN indisponible", error);
+      });
   }
 
   _field(name, value) {
@@ -1579,6 +1642,7 @@ class FloreSolarisCard extends HTMLElement {
       || this._canvas.dataset.structureColor !== structureColor
     );
     if (geometryChanged) this._startScene(driveType, panelCount, panelLayout, structureColor);
+    this._syncTerrain(attributes.terrain_entry_id);
     const reset = geometryChanged || this._stage.hasAttribute("data-offline") || this._shownEntity !== entity;
     this._stage.toggleAttribute("data-offline", !available);
     this._stage.toggleAttribute("data-no-position", !hasPosition);
@@ -1675,12 +1739,31 @@ class FloreSolarisCardEditor extends HTMLElement {
         </details>
         <label>Météo locale<select class="weather"></select></label>
         <label>Couleur de la structure <input class="structure-color" type="color"></label>
+        <label>Paysage<select class="landscape-mode">
+          <option value="simulated">Paysage simulé</option>
+          <option value="ign">Relief IGN</option>
+        </select></label>
+        <div class="ign-settings">
+          <label>Contour du relief IGN<select class="terrain-vegetation">
+            <option value="stylized">Végétation stylisée</option>
+            <option value="raw">IGN brut</option>
+          </select></label>
+          <label>Distance visuelle du relief<select class="terrain-distance">
+            <option value="1">Réelle · 100 %</option>
+            <option value="0.75">Rapprochée · 75 %</option>
+            <option value="0.6">Rapprochée · 60 %</option>
+          </select></label>
+        </div>
       </div>
       <flore-solaris-measurement-editor></flore-solaris-measurement-editor>`;
     const root = this.shadowRoot;
     this._select = root.querySelector(".tracker");
     this._weatherSelect = root.querySelector(".weather");
     this._structureColor = root.querySelector(".structure-color");
+    this._landscapeMode = root.querySelector(".landscape-mode");
+    this._ignSettings = root.querySelector(".ign-settings");
+    this._terrainVegetation = root.querySelector(".terrain-vegetation");
+    this._terrainDistance = root.querySelector(".terrain-distance");
     this._name = root.querySelector(".name");
     this._panelCount = root.querySelector(".panel-count");
     this._panelLayout = root.querySelector(".panel-layout");
@@ -1691,6 +1774,9 @@ class FloreSolarisCardEditor extends HTMLElement {
     this._select.addEventListener("change", () => this._change({ entity: this._select.value }));
     this._weatherSelect.addEventListener("change", () => this._change({ weather_entity: this._weatherSelect.value }));
     this._structureColor.addEventListener("change", () => this._change({ structure_color: this._structureColor.value }));
+    this._landscapeMode.addEventListener("change", () => this._change({ landscape_mode: this._landscapeMode.value }));
+    this._terrainVegetation.addEventListener("change", () => this._change({ terrain_vegetation: this._terrainVegetation.value === "stylized" }));
+    this._terrainDistance.addEventListener("change", () => this._change({ terrain_distance: Number(this._terrainDistance.value) }));
     this._name.addEventListener("change", () => this._change({ name: this._name.value.trim() }));
     this._panelCount.addEventListener("change", () => this._change({
       panel_count: this._panelCount.value ? Number(this._panelCount.value) : null,
@@ -1742,6 +1828,10 @@ class FloreSolarisCardEditor extends HTMLElement {
     this._panelCount.value = this._config?.panel_count ?? "";
     this._panelLayout.value = this._config?.panel_layout ?? "";
     this._structureColor.value = normalizeStructureColor(this._config?.structure_color);
+    this._landscapeMode.value = this._config?.landscape_mode === "ign" ? "ign" : "simulated";
+    this._ignSettings.hidden = this._landscapeMode.value !== "ign";
+    this._terrainVegetation.value = this._config?.terrain_vegetation === false ? "raw" : "stylized";
+    this._terrainDistance.value = String(this._config?.terrain_distance ?? .6);
     const choice = this._config?.weather_entity || "";
     updateOptions(this._weatherSelect, weatherOptions(weatherEntities(this._hass), choice), choice);
     const selected = this._hass?.states[current || configuredEntity(this._hass)];

@@ -14,9 +14,10 @@ from homeassistant.util.hass_dict import HassKey
 from .const import CONF_ADDRESS, CONF_ENTITIES, DOMAIN, FRONTEND_PATH
 from .coordinator import TrackerConfigEntry, TrackerCoordinator, create_client
 from .entity_tracker import EntityTrackerCoordinator
+from .terrain import TerrainView
 
 PLATFORMS = [Platform.SENSOR]
-FRONTEND_MODULE = f"{FRONTEND_PATH}/flore-solaris-card.js?v=0.1.27"
+FRONTEND_MODULE = f"{FRONTEND_PATH}/flore-solaris-card.js?v=0.1.28"
 LOADED_ENTRIES: HassKey[set[str]] = HassKey(f"{DOMAIN}_loaded_entries")
 
 
@@ -24,6 +25,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     """Register the bundled dashboard card once for all trackers."""
     folder = str(Path(__file__).parent / "frontend")
     await hass.http.async_register_static_paths([StaticPathConfig(FRONTEND_PATH, folder, False)])
+    hass.http.register_view(TerrainView(hass))
     frontend.add_extra_js_url(hass, FRONTEND_MODULE)
     hass.data[LOADED_ENTRIES] = set()
     return True
