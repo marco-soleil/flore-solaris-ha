@@ -1,4 +1,4 @@
-import { createSolarScene } from "./scene.js?v=0.1.28";
+import { createSolarScene } from "./scene.js?v=0.1.30";
 import { normalizeStructureColor } from "./geometry.js?v=0.1.27";
 import { entityName, normalizeWeather, resolveWeather, weatherEntities } from "./weather.js?v=0.1.27";
 import { FORECAST_MODES, readWeather } from "./forecast.js?v=0.1.27";
@@ -16,7 +16,7 @@ const displayAngle = value => Number.isFinite(value) ? `${format.format(value)}Â
 const isTracker = state => state?.attributes?.flore_solaris === true;
 const trackerStates = hass => Object.values(hass?.states ?? {}).filter(isTracker);
 const configuredEntity = hass => Object.values(hass?.states ?? {}).find(isTracker)?.entity_id;
-const CARD_VERSION = "0.1.29";
+const CARD_VERSION = "0.1.30";
 function terrainNearBuffer(close) {
   const { size, step_m: step, altitudes_m: heights } = close;
   const at = (x, y) => {

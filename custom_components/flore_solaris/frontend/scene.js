@@ -288,6 +288,7 @@ export function createSolarScene(canvas, {
   let lastDiagnostics = "";
   let activeCabinetAlerts = [];
   let ignTerrain = null;
+  let terrainGroundAt = null;
 
   function at(time) {
     const fraction = clamp((time - segment.start) / segment.duration, 0, 1);
@@ -344,6 +345,7 @@ export function createSolarScene(canvas, {
   }
 
   function cameraAxes(aspect) {
+    pitch = Math.max(pitch, groundMinimumPitch(aspect));
     const bearing = skyDirection(yaw, 0);
     const angle = degrees(pitch);
     const horizontal = [-bearing[1], bearing[0], 0];
@@ -354,6 +356,36 @@ export function createSolarScene(canvas, {
     const fit = panelCount > 6 ? 1.28 : panelCount > 2 ? 1.13 : 1.06;
     const scale = CAMERA_DISTANCE / (fit * Math.max(compact ? 2.1 : 1.90, 2.04 / aspect));
     return { horizontal, vertical, camera, eye, projection: [scale / aspect, scale] };
+  }
+
+  function groundMinimumPitch(aspect) {
+    if (!terrainGroundAt) return MIN_PITCH;
+    const bearing = skyDirection(yaw, 0);
+    const horizontal = [-bearing[1], bearing[0], 0];
+    const side = aspect < 1.35 ? .32 : 0;
+    const clear = candidate => {
+      const radians = degrees(candidate);
+      const reach = Math.cos(radians) * CAMERA_DISTANCE;
+      const x = FOCUS[0] + bearing[0] * reach + horizontal[0] * side;
+      const y = FOCUS[1] + bearing[1] * reach + horizontal[1] * side;
+      const z = FOCUS[2] + Math.sin(radians) * CAMERA_DISTANCE;
+      if (z < terrainGroundAt(x, y) + .45) return false;
+      for (const fraction of [.2, .4, .6, .8]) {
+        const px = x * (1 - fraction) + FOCUS[0] * fraction;
+        const py = y * (1 - fraction) + FOCUS[1] * fraction;
+        const pz = z * (1 - fraction) + FOCUS[2] * fraction;
+        if (pz < terrainGroundAt(px, py) + .18) return false;
+      }
+      return true;
+    };
+    if (clear(MIN_PITCH)) return MIN_PITCH;
+    let low = MIN_PITCH, high = MAX_PITCH;
+    for (let index = 0; index < 16; index++) {
+      const middle = (low + high) / 2;
+      if (clear(middle)) high = middle;
+      else low = middle;
+    }
+    return high;
   }
 
   function setAxes(uniform, axes) {
@@ -736,8 +768,9 @@ export function createSolarScene(canvas, {
       pitch = tiltTransition.from + (tiltTransition.target - tiltTransition.from) * smooth(progress);
       if (progress === 1) tiltTransition = null;
     }
+    pitch = Math.max(pitch, groundMinimumPitch(width / height));
     for (const control of elevationControls) {
-      const disabled = Number(control.dataset.tilt) > 0 ? pitch >= MAX_PITCH : pitch <= MIN_PITCH;
+      const disabled = Number(control.dataset.tilt) > 0 ? pitch >= MAX_PITCH : pitch <= groundMinimumPitch(width / height);
       if (control.disabled !== disabled) control.disabled = disabled;
     }
     const dpr = Math.min(Math.max(window.devicePixelRatio || 1, 1.3), 2, Math.sqrt(1550000 / (width * height)));
@@ -802,13 +835,14 @@ export function createSolarScene(canvas, {
   function orbit(step, vertical = 0) {
     tiltTransition = null;
     yaw = wrap(yaw - step);
-    pitch = clamp(pitch + vertical, MIN_PITCH, MAX_PITCH);
+    pitch = clamp(pitch + vertical, groundMinimumPitch(width / height), MAX_PITCH);
     clearPreset();
     scheduleRender();
   }
 
   function tilt(step) {
-    const target = clamp((tiltTransition?.target ?? pitch) + step, MIN_PITCH, MAX_PITCH);
+    const target = clamp((tiltTransition?.target ?? pitch) + step,
+      groundMinimumPitch(width / height), MAX_PITCH);
     clearPreset();
     if (reducedMotion.matches) pitch = target;
     else tiltTransition = { start: performance.now(), from: pitch, target };
@@ -867,6 +901,20 @@ export function createSolarScene(canvas, {
       ignTerrain = grid && nearBuffer
         ? createIgnTerrain(gl, grid, nearBuffer, outerGrid, closeGrid, options) : null;
       ignTerrain?.setDistanceScale(options.distanceScale ?? .6);
+      if (ignTerrain) {
+        const samples = new Float32Array(nearBuffer);
+        const origin = samples[128 * 256 + 128];
+        terrainGroundAt = (x, y) => {
+          const pixelX = clamp(128 + x / .44, 0, 254.999);
+          const pixelY = clamp(128 - y / .477, 0, 254.999);
+          const column = Math.floor(pixelX), row = Math.floor(pixelY);
+          const fx = pixelX - column, fy = pixelY - row;
+          const a = samples[row * 256 + column], b = samples[row * 256 + column + 1];
+          const c = samples[(row + 1) * 256 + column], d = samples[(row + 1) * 256 + column + 1];
+          return a * (1 - fx) * (1 - fy) + b * fx * (1 - fy)
+            + c * (1 - fx) * fy + d * fx * fy - origin - .004;
+        };
+      } else terrainGroundAt = null;
       scheduleRender();
     },
     setSpot(enabled) {
