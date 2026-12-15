@@ -15,6 +15,25 @@
         "total": "Fusionnés"
       }
     },
+    "landscape_mode": {
+      "options": {
+        "simulated": "Paysage simulé",
+        "ign": "Relief IGN"
+      }
+    },
+    "terrain_vegetation": {
+      "options": {
+        "stylized": "Végétation stylisée",
+        "raw": "IGN brut"
+      }
+    },
+    "terrain_distance": {
+      "options": {
+        "0.6": "Rapprochée · 60 %",
+        "0.75": "Rapprochée · 75 %",
+        "1": "Réelle · 100 %"
+      }
+    },
     "discovered_address": {
       "options": {
         "manual": "Saisir une autre adresse IP",
@@ -237,6 +256,15 @@
             "data": {
               "production_layout": "Présentation",
               "production_total_name": "Nom du total (capteurs HA)"
+            }
+          },
+          "landscape": {
+            "name": "Paysage de la page Flore Solaris",
+            "description": "Le relief IGN transmet les coordonnées exactes du traqueur au service altimétrique public de l’IGN lors du premier chargement.",
+            "data": {
+              "landscape_mode": "Paysage",
+              "terrain_vegetation": "Contour du relief IGN",
+              "terrain_distance": "Distance visuelle du relief"
             }
           },
           "forecast": {

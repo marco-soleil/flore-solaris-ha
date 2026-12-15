@@ -15,6 +15,25 @@
         "total": "Combined"
       }
     },
+    "landscape_mode": {
+      "options": {
+        "simulated": "Simulated landscape",
+        "ign": "IGN terrain"
+      }
+    },
+    "terrain_vegetation": {
+      "options": {
+        "stylized": "Stylized vegetation",
+        "raw": "Raw IGN terrain"
+      }
+    },
+    "terrain_distance": {
+      "options": {
+        "0.6": "Closer · 60%",
+        "0.75": "Closer · 75%",
+        "1": "Actual · 100%"
+      }
+    },
     "discovered_address": {
       "options": {
         "manual": "Enter another IP address",
@@ -237,6 +256,15 @@
             "data": {
               "production_layout": "Display layout",
               "production_total_name": "Total name (Home Assistant sensors)"
+            }
+          },
+          "landscape": {
+            "name": "Flore Solaris page landscape",
+            "description": "IGN terrain sends the tracker’s exact coordinates to the public IGN elevation service on the first load.",
+            "data": {
+              "landscape_mode": "Landscape",
+              "terrain_vegetation": "IGN terrain outline",
+              "terrain_distance": "Visual terrain distance"
             }
           },
           "forecast": {

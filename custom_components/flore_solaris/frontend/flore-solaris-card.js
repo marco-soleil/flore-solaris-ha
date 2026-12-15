@@ -16,7 +16,7 @@ const displayAngle = value => Number.isFinite(value) ? `${format.format(value)}Â
 const isTracker = state => state?.attributes?.flore_solaris === true;
 const trackerStates = hass => Object.values(hass?.states ?? {}).filter(isTracker);
 const configuredEntity = hass => Object.values(hass?.states ?? {}).find(isTracker)?.entity_id;
-const CARD_VERSION = "0.1.28";
+const CARD_VERSION = "0.1.29";
 function terrainNearBuffer(close) {
   const { size, step_m: step, altitudes_m: heights } = close;
   const at = (x, y) => {
@@ -1897,6 +1897,7 @@ class FloreSolarisPanel extends HTMLElement {
   }
 
   set hass(hass) {
+    this._hass = hass;
     const trackers = trackerStates(hass);
     const options = trackers.map((tracker, index) => [
       tracker.entity_id,
@@ -1915,12 +1916,27 @@ class FloreSolarisPanel extends HTMLElement {
       if (entity !== this._entity) this._setTracker(entity);
       this._select.value = this._entity;
     }
+    const active = hass.states[this._entity];
+    const landscape = active?.attributes?.display_options;
+    const landscapeSignature = JSON.stringify([
+      this._entity, landscape?.landscape_mode, landscape?.terrain_vegetation, landscape?.terrain_distance,
+    ]);
+    if (landscapeSignature !== this._landscapeSignature) {
+      this._landscapeSignature = landscapeSignature;
+      this._setTracker(this._entity);
+    }
     this._card.hass = hass;
   }
 
   _setTracker(entity) {
     this._entity = entity;
-    this._card.setConfig({ entity, weather_picker: true });
+    const display = this._hass?.states[entity]?.attributes?.display_options;
+    this._card.setConfig({
+      entity, weather_picker: true,
+      landscape_mode: display?.landscape_mode === "ign" ? "ign" : "simulated",
+      terrain_vegetation: display?.terrain_vegetation !== "raw",
+      terrain_distance: Number(display?.terrain_distance ?? .6),
+    });
   }
 }
 

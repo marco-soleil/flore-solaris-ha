@@ -352,13 +352,14 @@ class FloreSolarisOptionsFlow(config_entries.OptionsFlowWithReload):
         options = self.config_entry.options
         errors: dict[str, str] = {}
         if user_input is not None:
-            user_input = {**user_input, **user_input.get("second_circuit", {}), **user_input.get("display", {}), **user_input.get("environment", {}),
+            user_input = {**user_input, **user_input.get("second_circuit", {}), **user_input.get("display", {}), **user_input.get("landscape", {}), **user_input.get("environment", {}),
                           **user_input.get("forecast", {}), **user_input.get("wind", {}),
                           **user_input.get("weather_readings", {}), **user_input.get("commands", {})}
             environment_fields = (
                 "forecast_source", "wind_source", "wind_bearing_source", "wind_peak_source",
                 "weather_display", "wind_position", "wind_bearing_position", "wind_peak_position",
                 "weather_position", "auto_switch", "safety_switch",
+                "landscape_mode", "terrain_vegetation", "terrain_distance",
             )
             selected = {
                 CONF_ENERGY_SOURCE: user_input[CONF_ENERGY_SOURCE],
@@ -412,6 +413,7 @@ class FloreSolarisOptionsFlow(config_entries.OptionsFlowWithReload):
                 "forecast_source", "wind_source", "wind_bearing_source", "wind_peak_source",
                 "weather_display", "wind_position", "wind_bearing_position", "wind_peak_position",
                 "weather_position", "auto_switch", "safety_switch",
+                "landscape_mode", "terrain_vegetation", "terrain_distance",
             ) if field in options})
 
         mode = ["auto", "jsy_2", "jsy_both", "entities", "none"]
@@ -429,6 +431,17 @@ class FloreSolarisOptionsFlow(config_entries.OptionsFlowWithReload):
                 "options": ["separate", "total"], "translation_key": "production_layout",
             }),
             probatio.Optional(CONF_TOTAL_NAME): TextSelector(),
+        })
+        landscape = probatio.Schema({
+            probatio.Required("landscape_mode", default="simulated"): SelectSelector({
+                "options": ["simulated", "ign"], "translation_key": "landscape_mode", "mode": "dropdown",
+            }),
+            probatio.Required("terrain_vegetation", default="stylized"): SelectSelector({
+                "options": ["stylized", "raw"], "translation_key": "terrain_vegetation", "mode": "dropdown",
+            }),
+            probatio.Required("terrain_distance", default="0.6"): SelectSelector({
+                "options": ["0.6", "0.75", "1"], "translation_key": "terrain_distance", "mode": "dropdown",
+            }),
         })
         weather_entities = sorted(
             state for state in self.hass.states.async_entity_ids() if state.startswith("weather.")
@@ -507,6 +520,9 @@ class FloreSolarisOptionsFlow(config_entries.OptionsFlowWithReload):
             probatio.Optional("display"): section(
                 self.add_suggested_values_to_schema(display, suggested), {"collapsed": True}
             ),
+            **({probatio.Optional("landscape"): section(
+                self.add_suggested_values_to_schema(landscape, suggested), {"collapsed": True}
+            )} if CONF_ENTITIES not in self.config_entry.data else {}),
         })
         return self.async_show_form(
             step_id="init",
