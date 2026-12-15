@@ -16,7 +16,7 @@ const displayAngle = value => Number.isFinite(value) ? `${format.format(value)}Â
 const isTracker = state => state?.attributes?.flore_solaris === true;
 const trackerStates = hass => Object.values(hass?.states ?? {}).filter(isTracker);
 const configuredEntity = hass => Object.values(hass?.states ?? {}).find(isTracker)?.entity_id;
-const CARD_VERSION = "0.1.30";
+const CARD_VERSION = "0.1.31";
 function terrainNearBuffer(close) {
   const { size, step_m: step, altitudes_m: heights } = close;
   const at = (x, y) => {
@@ -1920,6 +1920,7 @@ class FloreSolarisPanel extends HTMLElement {
     const landscape = active?.attributes?.display_options;
     const landscapeSignature = JSON.stringify([
       this._entity, landscape?.landscape_mode, landscape?.terrain_vegetation, landscape?.terrain_distance,
+      landscape?.panel_count, landscape?.panel_layout, landscape?.structure_color_rgb,
     ]);
     if (landscapeSignature !== this._landscapeSignature) {
       this._landscapeSignature = landscapeSignature;
@@ -1931,11 +1932,19 @@ class FloreSolarisPanel extends HTMLElement {
   _setTracker(entity) {
     this._entity = entity;
     const display = this._hass?.states[entity]?.attributes?.display_options;
+    const color = display?.structure_color_rgb;
+    const structureColor = Array.isArray(color) && color.length === 3
+      && color.every(channel => Number.isInteger(channel) && channel >= 0 && channel <= 255)
+      ? `#${color.map(channel => channel.toString(16).padStart(2, "0")).join("")}` : undefined;
+    const count = Number(display?.panel_count);
     this._card.setConfig({
       entity, weather_picker: true,
       landscape_mode: display?.landscape_mode === "ign" ? "ign" : "simulated",
       terrain_vegetation: display?.terrain_vegetation !== "raw",
       terrain_distance: Number(display?.terrain_distance ?? .6),
+      panel_count: Number.isInteger(count) && count >= 1 && count <= 9 ? count : null,
+      panel_layout: ["horizontal", "vertical"].includes(display?.panel_layout) ? display.panel_layout : "",
+      structure_color: structureColor,
     });
   }
 }

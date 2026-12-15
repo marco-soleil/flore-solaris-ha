@@ -34,6 +34,20 @@
         "1": "Réelle · 100 %"
       }
     },
+    "panel_count": {
+      "options": {
+        "auto": "Automatique",
+        "1": "1", "2": "2", "3": "3", "4": "4", "5": "5",
+        "6": "6", "7": "7", "8": "8", "9": "9"
+      }
+    },
+    "panel_layout": {
+      "options": {
+        "auto": "Automatique",
+        "horizontal": "Horizontale",
+        "vertical": "Verticale"
+      }
+    },
     "discovered_address": {
       "options": {
         "manual": "Saisir une autre adresse IP",
@@ -265,6 +279,14 @@
               "landscape_mode": "Paysage",
               "terrain_vegetation": "Contour du relief IGN",
               "terrain_distance": "Distance visuelle du relief"
+            }
+          },
+          "appearance": {
+            "name": "Panneaux et structure de la page Flore Solaris",
+            "data": {
+              "panel_count": "Nombre de panneaux",
+              "panel_layout": "Orientation des panneaux",
+              "structure_color_rgb": "Couleur de la structure"
             }
           },
           "forecast": {

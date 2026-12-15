@@ -34,6 +34,20 @@
         "1": "Actual · 100%"
       }
     },
+    "panel_count": {
+      "options": {
+        "auto": "Automatic",
+        "1": "1", "2": "2", "3": "3", "4": "4", "5": "5",
+        "6": "6", "7": "7", "8": "8", "9": "9"
+      }
+    },
+    "panel_layout": {
+      "options": {
+        "auto": "Automatic",
+        "horizontal": "Horizontal",
+        "vertical": "Vertical"
+      }
+    },
     "discovered_address": {
       "options": {
         "manual": "Enter another IP address",
@@ -265,6 +279,14 @@
               "landscape_mode": "Landscape",
               "terrain_vegetation": "IGN terrain outline",
               "terrain_distance": "Visual terrain distance"
+            }
+          },
+          "appearance": {
+            "name": "Flore Solaris page panels and structure",
+            "data": {
+              "panel_count": "Number of panels",
+              "panel_layout": "Panel orientation",
+              "structure_color_rgb": "Structure color"
             }
           },
           "forecast": {

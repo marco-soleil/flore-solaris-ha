@@ -12,7 +12,7 @@ from homeassistant.const import CONF_NAME, CONF_PASSWORD, STATE_UNAVAILABLE, STA
 from homeassistant.data_entry_flow import section
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
-from homeassistant.helpers.selector import EntitySelector, NumberSelector, SelectSelector, TextSelector
+from homeassistant.helpers.selector import ColorRGBSelector, EntitySelector, NumberSelector, SelectSelector, TextSelector
 
 from .api import TrackerAuthError, TrackerError, normalize_address, normalize_snapshot
 from .const import (
@@ -352,7 +352,7 @@ class FloreSolarisOptionsFlow(config_entries.OptionsFlowWithReload):
         options = self.config_entry.options
         errors: dict[str, str] = {}
         if user_input is not None:
-            user_input = {**user_input, **user_input.get("second_circuit", {}), **user_input.get("display", {}), **user_input.get("landscape", {}), **user_input.get("environment", {}),
+            user_input = {**user_input, **user_input.get("second_circuit", {}), **user_input.get("display", {}), **user_input.get("landscape", {}), **user_input.get("appearance", {}), **user_input.get("environment", {}),
                           **user_input.get("forecast", {}), **user_input.get("wind", {}),
                           **user_input.get("weather_readings", {}), **user_input.get("commands", {})}
             environment_fields = (
@@ -360,6 +360,7 @@ class FloreSolarisOptionsFlow(config_entries.OptionsFlowWithReload):
                 "weather_display", "wind_position", "wind_bearing_position", "wind_peak_position",
                 "weather_position", "auto_switch", "safety_switch",
                 "landscape_mode", "terrain_vegetation", "terrain_distance",
+                "panel_count", "panel_layout", "structure_color_rgb",
             )
             selected = {
                 CONF_ENERGY_SOURCE: user_input[CONF_ENERGY_SOURCE],
@@ -414,6 +415,7 @@ class FloreSolarisOptionsFlow(config_entries.OptionsFlowWithReload):
                 "weather_display", "wind_position", "wind_bearing_position", "wind_peak_position",
                 "weather_position", "auto_switch", "safety_switch",
                 "landscape_mode", "terrain_vegetation", "terrain_distance",
+                "panel_count", "panel_layout", "structure_color_rgb",
             ) if field in options})
 
         mode = ["auto", "jsy_2", "jsy_both", "entities", "none"]
@@ -442,6 +444,17 @@ class FloreSolarisOptionsFlow(config_entries.OptionsFlowWithReload):
             probatio.Required("terrain_distance", default="0.6"): SelectSelector({
                 "options": ["0.6", "0.75", "1"], "translation_key": "terrain_distance", "mode": "dropdown",
             }),
+        })
+        appearance = probatio.Schema({
+            probatio.Required("panel_count", default="auto"): SelectSelector({
+                "options": ["auto", *(str(count) for count in range(1, 10))],
+                "translation_key": "panel_count", "mode": "dropdown",
+            }),
+            probatio.Required("panel_layout", default="auto"): SelectSelector({
+                "options": ["auto", "horizontal", "vertical"],
+                "translation_key": "panel_layout", "mode": "dropdown",
+            }),
+            probatio.Required("structure_color_rgb", default=[115, 127, 128]): ColorRGBSelector(),
         })
         weather_entities = sorted(
             state for state in self.hass.states.async_entity_ids() if state.startswith("weather.")
@@ -519,6 +532,9 @@ class FloreSolarisOptionsFlow(config_entries.OptionsFlowWithReload):
             ),
             probatio.Optional("display"): section(
                 self.add_suggested_values_to_schema(display, suggested), {"collapsed": True}
+            ),
+            probatio.Optional("appearance"): section(
+                self.add_suggested_values_to_schema(appearance, suggested), {"collapsed": True}
             ),
             **({probatio.Optional("landscape"): section(
                 self.add_suggested_values_to_schema(landscape, suggested), {"collapsed": True}
