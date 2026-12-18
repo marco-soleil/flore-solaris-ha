@@ -16,7 +16,7 @@ const displayAngle = value => Number.isFinite(value) ? `${format.format(value)}Â
 const isTracker = state => state?.attributes?.flore_solaris === true;
 const trackerStates = hass => Object.values(hass?.states ?? {}).filter(isTracker);
 const configuredEntity = hass => Object.values(hass?.states ?? {}).find(isTracker)?.entity_id;
-const CARD_VERSION = "0.1.32";
+const CARD_VERSION = "0.1.33";
 function terrainNearBuffer(close) {
   const { size, step_m: step, altitudes_m: heights } = close;
   const at = (x, y) => {
@@ -241,8 +241,6 @@ template.innerHTML = `
     .production-screens[data-separate] .energy-screen { display: none; }
     .production-screens[data-separate] .compact-production { display: grid; }
     .production-screens[data-separate][data-secondary] { display: none; }
-    .solar-times { gap: 2px; padding-inline: 3px; }
-    .solar-times span + span { padding-left: 3px; }
   }
 
   .stage .tracker-view, .stage[data-wind] .tracker-view, .stage[data-energy] .tracker-view {
@@ -522,6 +520,12 @@ template.innerHTML = `
     .windsock { width: 38px; }
     .views { right: min(60px, 18%); }
     .stage .tracker-view, .stage[data-wind] .tracker-view, .stage[data-energy] .tracker-view { aspect-ratio: 1.27; }
+  }
+  @container (max-width: 360px) {
+    .solar-times { gap: 1px; padding-inline: 2px; }
+    .solar-times span + span { padding-left: 2px; }
+    .views { right: 5px; }
+    .views button, .views .spot-toggle { min-width: 30px; padding-inline: 3px; }
   }
 </style>
 <ha-card>
@@ -904,6 +908,7 @@ class FloreSolarisCard extends HTMLElement {
     const showCameraControls = open => {
       camera.setAttribute("aria-expanded", String(open));
       controls.hidden = !open;
+      this._queueProductionLayout();
     };
     camera.addEventListener("click", () => showCameraControls(controls.hidden));
     this._spotToggle = this.shadowRoot.querySelector(".spot-toggle");
