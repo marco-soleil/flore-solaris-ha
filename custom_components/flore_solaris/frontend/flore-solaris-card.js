@@ -16,7 +16,7 @@ const displayAngle = value => Number.isFinite(value) ? `${format.format(value)}�
 const isTracker = state => state?.attributes?.flore_solaris === true;
 const trackerStates = hass => Object.values(hass?.states ?? {}).filter(isTracker);
 const configuredEntity = hass => Object.values(hass?.states ?? {}).find(isTracker)?.entity_id;
-const CARD_VERSION = "0.1.31";
+const CARD_VERSION = "0.1.32";
 function terrainNearBuffer(close) {
   const { size, step_m: step, altitudes_m: heights } = close;
   const at = (x, y) => {
@@ -365,6 +365,15 @@ template.innerHTML = `
     content: ""; position: absolute; inset: 0; background: rgb(0 0 0 / 14%); pointer-events: none;
   }
   .message-band:has(.wifi-status:not([hidden])) { min-height: 16px; padding-inline: 31px; }
+  .message-band:has(.info-indicator:not([hidden])) { padding-left: 34px; }
+  .info-indicator {
+    position: absolute; z-index: 1; top: 6px; left: 8px; width: 18px; height: 18px;
+    display: grid; place-items: center; box-sizing: border-box; border: 1px solid #fff;
+    border-radius: 50%; color: #fff; font: bold 12px/1 Georgia, serif;
+  }
+  .info-indicator[data-severity="1"] { background: #3f51b5; }
+  .info-indicator[data-severity="2"] { background: #ff9800; }
+  .info-indicator[data-severity="3"] { background: #f44336; }
   .message { margin: 0; min-width: 0; }
   .message-band[data-color="1"] { background: #c62828; color: #fff; }
   .message-band[data-color="2"] { background: #ffeb3b; color: #17160c; }
@@ -395,6 +404,7 @@ template.innerHTML = `
   }
   .tracker-info .info-level { flex: none; white-space: nowrap; color: light-dark(#1a2724, var(--diagnostic-color)); }
   .tracker-info .info-level:empty { display: none; }
+  .tracker-info .info-date { flex: none; white-space: nowrap; color: var(--quiet); font-size: 11px; font-variant-numeric: tabular-nums; }
   .weather-heading { display: grid; grid-template-columns: minmax(0, auto) auto; justify-content: start; gap: 4px 5px; }
   .weather-heading:has(.weather-forecast:not([hidden])) { grid-template-columns: fit-content(45%) auto; }
   .weather-current { display: flex; align-items: center; gap: 5px; min-width: 0; }
@@ -510,7 +520,7 @@ template.innerHTML = `
     .solar-times { font-size: 10px; }
     .compass-dial { width: 35px; }
     .windsock { width: 38px; }
-    .views { right: min(80px, 25%); }
+    .views { right: min(60px, 18%); }
     .stage .tracker-view, .stage[data-wind] .tracker-view, .stage[data-energy] .tracker-view { aspect-ratio: 1.27; }
   }
 </style>
@@ -520,6 +530,7 @@ template.innerHTML = `
       <slot name="menu" hidden></slot><strong class="tracker-name" hidden></strong><slot name="tracker" hidden></slot>
     </div>
     <div class="message-band">
+      <span class="info-indicator" role="img" aria-label="Information du traqueur" hidden>i</span>
       <p class="message" aria-live="polite" hidden></p>
       <span class="freshness" hidden></span>
       <span class="manual-mode" hidden>Manuel</span>
@@ -1430,21 +1441,32 @@ class FloreSolarisCard extends HTMLElement {
     const signature = JSON.stringify(rows);
     if (signature !== this._informationSignature) {
       this._informationSignature = signature;
-      information.replaceChildren(...rows.map(({ level, text }) => {
+      information.replaceChildren(...rows.map(({ level, text, date_time }) => {
         const row = document.createElement("p");
         row.className = "tracker-info";
         row.dataset.severity = level;
         const heading = document.createElement("strong");
         heading.className = "info-level";
         heading.textContent = ["", "Pour info", "À surveiller", "À traiter"][level] ?? "";
+        const date = document.createElement("span");
+        date.className = "info-date";
+        date.textContent = date_time || "";
+        date.hidden = !date_time;
         const detail = document.createElement("span");
         detail.className = "info-text";
         detail.textContent = text;
-        row.append(heading, detail);
+        row.append(heading, date, detail);
         return row;
       }));
     }
     information.hidden = !rows.length;
+    const levels = [attributes?.info_level, ...rows.map(row => row.level)]
+      .map(Number).filter(level => Number.isInteger(level) && level >= 1 && level <= 3);
+    const severity = levels.length ? Math.max(...levels) : 0;
+    const indicator = root.querySelector(".info-indicator");
+    indicator.hidden = severity === 0;
+    indicator.dataset.severity = severity;
+    indicator.setAttribute("aria-label", ["Information du traqueur", "Pour info", "À surveiller", "À traiter"][severity]);
     const production = rows.find(row => row.kind === "low_production");
     const productionMarker = root.querySelector(".production-alert");
     productionMarker.hidden = !production;

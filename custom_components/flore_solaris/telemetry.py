@@ -74,15 +74,17 @@ def parse_information(payload: str) -> list[dict[str, Any]]:
             continue
         stamp, separator, body = fields[2].partition(" - ")
         try:
-            timestamp = datetime.strptime(stamp.strip(), "%d/%m/%Y %H:%M:%S") if separator else datetime.min
+            timestamp = datetime.strptime(stamp.strip(), "%d/%m/%Y %H:%M:%S") if separator else None
         except ValueError:
-            timestamp = datetime.min
+            timestamp = None
         text = unescape((body if separator else fields[2]).replace("^", " ")).strip()
         if text:
             row = {"level": int(fields[0]), "text": text}
+            if timestamp is not None:
+                row["date_time"] = timestamp.strftime("%d/%m %H:%M")
             if LOW_PRODUCTION.match(_plain(text)):
                 row["kind"] = "low_production"
-            rows.append((timestamp, row))
+            rows.append((timestamp or datetime.min, row))
     rows.sort(key=lambda row: row[0], reverse=True)
     return [row for _, row in rows]
 
