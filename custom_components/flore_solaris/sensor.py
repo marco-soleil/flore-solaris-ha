@@ -1,6 +1,7 @@
 """Expose the tracker snapshot to the bundled dashboard card."""
 
 from typing import Any
+from time import time
 
 from homeassistant.components.sensor import SensorEntity
 from homeassistant.core import HomeAssistant
@@ -18,7 +19,7 @@ async def async_setup_entry(
     hass: HomeAssistant, entry: TrackerConfigEntry, async_add_entities: AddEntitiesCallback
 ) -> None:
     """Create the dashboard entity for this tracker."""
-    async_add_entities([FloreSolarisSensor(entry)])
+    async_add_entities([FloreSolarisSensor(entry), FloreSolarisReplaySensor(entry)])
 
 
 class FloreSolarisSensor(CoordinatorEntity[TrackerCoordinator | EntityTrackerCoordinator], SensorEntity):
@@ -29,8 +30,8 @@ class FloreSolarisSensor(CoordinatorEntity[TrackerCoordinator | EntityTrackerCoo
     _attr_icon = "mdi:solar-panel"
     _unrecorded_attributes = frozenset({
         "tracker_azimuth", "tracker_elevation", "sun_azimuth", "sun_elevation",
-        "endstops", "wind", "wind_peak", "temperature", "humidity", "voltage", "message",
-        "energy", "received_at",
+        "endstops", "wind", "wind_peak", "temperature", "humidity", "voltage",
+        "message", "energy", "received_at",
         "pressure", "enclosure_temperature", "brightness", "uptime", "wifi_signal",
         "horizontal_actuator", "vertical_actuator", "information", "diagnostics", "cabinet_alerts",
         "horizontal_active", "vertical_active", "cloud_light",
@@ -90,3 +91,64 @@ class FloreSolarisSensor(CoordinatorEntity[TrackerCoordinator | EntityTrackerCoo
         if self._position_from_card:
             attributes["position_from_card"] = True
         return attributes
+
+
+REPLAY_FIELDS = (
+    "tracker_azimuth", "tracker_elevation", "sun_azimuth", "sun_elevation",
+    "brightness", "brightness_unit", "energy", "message_color", "message",
+    "automatic", "safety", "alarm", "horizontal_active", "vertical_active",
+    "tracking_type", "endstops", "wind", "wind_peak", "wind_bearing",
+    "temperature", "humidity", "pressure",
+)
+
+
+class FloreSolarisReplaySensor(CoordinatorEntity[TrackerCoordinator | EntityTrackerCoordinator], SensorEntity):
+    """One compact snapshot per minute for the ten-day HA replay."""
+
+    _attr_has_entity_name = True
+    _attr_name = "Historique du suivi"
+    _attr_icon = "mdi:history"
+    _attr_entity_registry_visible_default = False
+
+    def __init__(self, entry: TrackerConfigEntry) -> None:
+        super().__init__(entry.runtime_data)
+        self._entry = entry
+        identifier = entry.entry_id if CONF_ENTITIES in entry.data else entry.unique_id or entry.entry_id
+        self._attr_unique_id = f"{identifier}_replay"
+        self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, identifier)})
+        self._minute = int(time() // 60)
+
+    @property
+    def available(self) -> bool:
+        return self.coordinator.data is not None
+
+    @property
+    def native_value(self) -> int:
+        return self._minute
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        data = self.coordinator.data or {}
+        result = {key: data.get(key) for key in REPLAY_FIELDS}
+        light = data.get("cloud_light")
+        if isinstance(light, dict) and light.get("unit") == "lux":
+            result["replay_light"] = light.get("measured")
+        reference = self._entry.options.get("forecast_source")
+        if isinstance(reference, str) and reference not in ("", "auto", "none", "open-meteo"):
+            registry = er.async_get(self.coordinator.hass)
+            entity_id = er.async_resolve_entity_id(registry, reference) or reference
+            weather = self.coordinator.hass.states.get(entity_id)
+            if weather and entity_id.startswith("weather.") and weather.state not in ("unknown", "unavailable"):
+                result["historic_weather"] = {
+                    key: weather.attributes.get(key) for key in (
+                        "temperature", "temperature_unit", "humidity", "pressure", "pressure_unit",
+                        "wind_speed", "wind_speed_unit", "wind_bearing",
+                    )
+                } | {"condition": weather.state}
+        return result
+
+    def _handle_coordinator_update(self) -> None:
+        minute = int(time() // 60)
+        if minute != self._minute:
+            self._minute = minute
+            self.async_write_ha_state()

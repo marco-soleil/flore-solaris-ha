@@ -12,7 +12,7 @@ SOLAR_FIELDS = ("sunrise", "noon", "sunset")
 DIRECTIONS = {"est": "east", "ouest": "west", "nord": "north", "sud": "south"}
 AXES = {"horizontal": ["east", "west"], "vertical": ["north", "south"]}
 NAMES = {"east": "Est", "west": "Ouest", "north": "Nord", "south": "Sud"}
-LOW_PRODUCTION = re.compile(r"^production\s*:\s*\d+(?:[.,]\d+)?\s*%\s+sous la normale\b")
+LOW_PRODUCTION = re.compile(r"^production\s*(?:faible\s*)?:\s*-?\d+(?:[.,]\d+)?\s*%")
 
 
 def actuator_position(raw: Any) -> dict[str, Any] | None:
@@ -72,6 +72,11 @@ def parse_information(payload: str) -> list[dict[str, Any]]:
         fields = entry.split("~", 3)
         if len(fields) < 3 or fields[0] not in ("1", "2", "3"):
             continue
+        code = None
+        if len(fields) > 3:
+            suffix = fields[3].rsplit("~", 1)[-1]
+            if re.fullmatch(r"\d{1,2}", suffix) and 0 <= int(suffix) <= 31:
+                code = int(suffix)
         stamp, separator, body = fields[2].partition(" - ")
         try:
             timestamp = datetime.strptime(stamp.strip(), "%d/%m/%Y %H:%M:%S") if separator else None
@@ -80,6 +85,8 @@ def parse_information(payload: str) -> list[dict[str, Any]]:
         text = unescape((body if separator else fields[2]).replace("^", " ")).strip()
         if text:
             row = {"level": int(fields[0]), "text": text}
+            if code is not None:
+                row["code"] = code
             if timestamp is not None:
                 row["date_time"] = timestamp.strftime("%d/%m %H:%M")
             if LOW_PRODUCTION.match(_plain(text)):
@@ -98,8 +105,8 @@ def cabinet_severity(alerts: list[str], information: list[dict[str, Any]]) -> st
     if "wifi_signal" in alerts:
         return "red"
     prefixes = {
-        "enclosure_temperature": "dans le boitier electrique",
-        "voltage": "tension d'alimentation faible",
+        "enclosure_temperature": "boitier electrique",
+        "voltage": "tension",
     }
     active_text = [prefix for alert, prefix in prefixes.items() if alert in alerts]
     return "red" if any(
@@ -133,9 +140,9 @@ def diagnostic_targets(snapshot: dict[str, Any], information: list[dict[str, Any
     for row in information:
         text = _plain(row["text"])
         for axis, targets in AXES.items():
-            if axis not in pending or f"precision de l'alignement {axis}" not in text:
+            if axis not in pending or (f"hall {axis}" not in text and f"precision de l'alignement {axis}" not in text):
                 continue
             pending.remove(axis)
-            if "revenue" not in text and not represented.intersection(targets):
+            if "revenu" not in text and not represented.intersection(targets):
                 diagnostics.append({"targets": targets, "label": f"Hall {axis}", "severity": row["level"]})
     return diagnostics

@@ -4,8 +4,8 @@ import { entityName, normalizeWeather, resolveWeather, weatherEntities } from ".
 import { FORECAST_MODES, readWeather } from "./forecast.js?v=0.1.27";
 import { bearingLabel, createWindsock, WIND_UNITS } from "./windsock.js?v=0.1.27";
 import {
-  addPositionGrid, CardMeasurements, measurementName, measurementStyles, POSITION_LABELS, positionGridStyles,
-} from "./card-measurements.js?v=0.1.27";
+  CardMeasurements, measurementName, measurementStyles, POSITION_LABELS, positionGridStyles,
+} from "./card-measurements.js?v=0.1.34";
 import { FloreSolarisMeasurementEditor } from "./measurement-editor.js?v=0.1.27";
 import { placeOverlay } from "./overlay-layout.js?v=0.1.27";
 
@@ -16,7 +16,7 @@ const displayAngle = value => Number.isFinite(value) ? `${format.format(value)}�
 const isTracker = state => state?.attributes?.flore_solaris === true;
 const trackerStates = hass => Object.values(hass?.states ?? {}).filter(isTracker);
 const configuredEntity = hass => Object.values(hass?.states ?? {}).find(isTracker)?.entity_id;
-const CARD_VERSION = "0.1.33";
+const CARD_VERSION = "0.1.35";
 function terrainNearBuffer(close) {
   const { size, step_m: step, altitudes_m: heights } = close;
   const at = (x, y) => {
@@ -98,6 +98,8 @@ template.innerHTML = `
     --alarm-bg: light-dark(#ffead9, #513629);
   }
   [hidden] { display: none !important; }
+  .replay-open { display: block; margin: 9px 0 0; padding: 6px 9px; border: 1px solid var(--line);
+    border-radius: 6px; background: transparent; color: var(--primary-text-color); font: inherit; cursor: pointer; }
   ha-card { display: block; position: relative; isolation: isolate; overflow: hidden; background: var(--surface); }
   ha-card[data-night]::after {
     content: ""; position: absolute; inset: 0; z-index: 4; background: #0004; pointer-events: none;
@@ -327,8 +329,11 @@ template.innerHTML = `
   .solar-times {
     display: flex; align-items: center; gap: 4px; width: max-content; margin-bottom: 6px;
     border-radius: 5px; background: #122126df; color: #f2f7f4; padding: 4px 5px;
-    font-size: 11px; font-variant-numeric: tabular-nums; pointer-events: none;
+    font-size: 11px; font-variant-numeric: tabular-nums; pointer-events: auto; cursor: pointer;
   }
+  .solar-times small { color: #c5d5d1; font-size: 8px; margin-left: 2px; }
+  .production-screens { touch-action: none; cursor: grab; }
+  .production-screens[data-dragging] { cursor: grabbing; z-index: 4; }
   .solar-times span + span { border-left: 1px solid #a9c5cc5c; padding-left: 4px; }
   .solar-times b { color: #ffcd82; font-weight: 600; }
   .camera-toggle {
@@ -402,6 +407,7 @@ template.innerHTML = `
   }
   .tracker-info .info-level { flex: none; white-space: nowrap; color: light-dark(#1a2724, var(--diagnostic-color)); }
   .tracker-info .info-level:empty { display: none; }
+  .tracker-info .restart-icon { width: 16px; height: 16px; flex: none; align-self: center; }
   .tracker-info .info-date { flex: none; white-space: nowrap; color: var(--quiet); font-size: 11px; font-variant-numeric: tabular-nums; }
   .weather-heading { display: grid; grid-template-columns: minmax(0, auto) auto; justify-content: start; gap: 4px 5px; }
   .weather-heading:has(.weather-forecast:not([hidden])) { grid-template-columns: fit-content(45%) auto; }
@@ -474,16 +480,7 @@ template.innerHTML = `
   .overlay-settings legend { padding: 0; font-size: 12px; font-weight: 650; }
   .overlay-settings label { display: inline-flex; align-items: center; gap: 4px; min-height: 32px; font-size: 12px; }
   .overlay-settings input { margin: 0; accent-color: #bce3d3; }
-  .cartouche-background-settings { margin: 8px 0; padding: 7px 9px; border: 1px solid var(--line); border-radius: 7px; }
-  .cartouche-background-settings legend { padding: 0 4px; font-size: 12px; font-weight: 650; }
-  .cartouche-background-range { display: block; width: 100%; min-height: 34px; margin: 0; accent-color: #bce3d3; cursor: pointer; }
-  .cartouche-background-scale { display: flex; justify-content: space-between; gap: 5px; color: var(--quiet); font-size: 10px; }
-  .cartouche-background-settings output { display: block; margin-top: 5px; font-size: 11px; }
   .tracker-weather-position { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 12px; }
-  .production-positions { margin-top: 7px; font-size: 12px; }
-  .production-positions .position-grid button { background: var(--footer-surface); border: 1px solid var(--line); }
-  .production-positions .position-grid button[aria-pressed="true"] { background: var(--selected); color: var(--selected-ink); }
-  .production-position { margin-top: 5px; }
   .detail-values {
     display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px 12px;
     margin: 0 0 6px; font-size: 12px;
@@ -637,10 +634,11 @@ template.innerHTML = `
         title="Commandes de la caméra" aria-expanded="false" aria-controls="camera-views">
         <span class="camera-icon" aria-hidden="true"></span>
       </button>
-      <div class="solar-times" role="group" aria-label="Horaires solaires" hidden>
+      <div class="solar-times" role="button" tabindex="0" aria-label="Horaires solaires : basculer UTC ou locale" hidden>
         <span data-optional="sunrise" hidden><b aria-hidden="true">↗︎</b> <time data-field="sunrise" aria-label="Lever du soleil"></time></span>
         <span data-optional="noon" hidden><b aria-hidden="true">☀</b> <time data-field="noon" aria-label="Midi solaire"></time></span>
         <span data-optional="sunset" hidden><b aria-hidden="true">↘︎</b> <time data-field="sunset" aria-label="Coucher du soleil"></time></span>
+        <small class="solar-time-zone">UTC</small>
       </div>
     </div>
     <div id="camera-views" class="views" role="group" aria-label="Angle de vue du traqueur" hidden>
@@ -733,13 +731,6 @@ template.innerHTML = `
         <label><input type="checkbox" data-overlay="production" checked> Production</label>
         <label><input type="checkbox" data-overlay="solar-times" checked> Horaires solaires</label>
       </fieldset>
-      <fieldset class="cartouche-background-settings">
-        <legend>Fond des cartouches</legend>
-        <input class="cartouche-background-range" type="range" min="0" max="100" step="1" value="0"
-          aria-label="Fond des cartouches : opaque, transparent ou blanc léger">
-        <div class="cartouche-background-scale"><span>Opaque</span><span>Transparent</span><span>Blanc léger</span></div>
-        <output>Opaque</output>
-      </fieldset>
       <label class="tracker-weather-position">Cartouche Vent
         <select class="wind-position">
           <option value="scene">Dans le paysage</option>
@@ -752,13 +743,11 @@ template.innerHTML = `
           <option value="wind">Avec le vent</option>
         </select>
       </label>
-      <details class="production-positions" hidden>
-        <summary>Position de la production</summary>
-      </details>
       <div class="tracker-identification">
         <span><strong>Flore Solaris</strong> · Carte HA ${CARD_VERSION} · <a href="https://tracker.marcosoleil.fr" target="_blank" rel="noopener noreferrer">Site officiel ↗</a></span>
         <span data-optional="address" hidden>IP <strong data-field="address"></strong></span>
       </div>
+      <button class="replay-open" type="button">↺ Revoir le suivi</button>
     </details>
     <div class="custom-band" data-band="bottom" aria-label="Bas du bandeau" hidden></div>
   </footer>
@@ -768,6 +757,11 @@ class FloreSolarisCard extends HTMLElement {
   constructor() {
     super();
     this.attachShadow({ mode: "open" }).append(template.content.cloneNode(true));
+    this.shadowRoot.querySelector(".replay-open").addEventListener("click", async () => {
+      if (!this._hass || !this._config?.entity) return;
+      const { openReplay } = await import("./replay-card.js?v=0.1.35");
+      openReplay(this._hass, this._config);
+    });
     this._measurements = new CardMeasurements(this.shadowRoot);
     this._productionScreens = this.shadowRoot.querySelector(".production-screens");
     const firstGauge = this._productionScreens.querySelector(".energy-screen");
@@ -780,35 +774,36 @@ class FloreSolarisCard extends HTMLElement {
     this._productionScreens.after(this._secondaryProduction);
     this._productionGroups = [this._productionScreens, this._secondaryProduction];
     this._productionOverflow = this.shadowRoot.querySelector(".production-overflow");
-    this._productionSettings = this.shadowRoot.querySelector(".production-positions");
     this._productionPositions = ["bottom-left", "bottom-left"];
-    this._productionPositionPickers = this._energyGauges.map((_, index) => {
-      const block = document.createElement("details");
-      block.className = "production-position";
-      const title = document.createElement("summary");
-      block.append(title);
-      this._productionSettings.append(block);
-      const select = addPositionGrid(block, `Position du cartouche ${index + 1}`, slot => {
-        this._productionPositions[index] = slot;
-        try {
-          localStorage.setItem(`flore-solaris:production-positions:${this._overlayEntity}`, JSON.stringify(this._productionPositions));
-        } catch { /* The active selection still works without browser storage. */ }
-        this._render(true);
-      });
-      return { block, title, select };
-    });
     for (const slot of this.shadowRoot.querySelectorAll(".tracker-context slot")) {
       slot.addEventListener("slotchange", () => { slot.hidden = slot.assignedElements().length === 0; });
     }
     this._stage = this.shadowRoot.querySelector(".stage");
     this._card = this.shadowRoot.querySelector("ha-card");
-    this._backgroundRange = this.shadowRoot.querySelector(".cartouche-background-range");
-    this._backgroundOutput = this.shadowRoot.querySelector(".cartouche-background-settings output");
-    this._backgroundRange.addEventListener("input", () => this._setCartoucheBackground(Number(this._backgroundRange.value)));
-    this._backgroundRange.addEventListener("change", () => {
-      try {
-        localStorage.setItem(`flore-solaris:cartouche-background:${this._overlayEntity}`, this._backgroundRange.value);
-      } catch { /* The selected background still works during the current session. */ }
+    this._backgroundPosition = 0;
+    const cycleBackground = event => {
+      if (Date.now() < (this._suppressCartoucheClick || 0) || event.target.closest("button, a, .wind-unit")) return;
+      this._setCartoucheBackground((this._backgroundPosition + 10) % 110);
+      try { localStorage.setItem(`flore-solaris:cartouche-background:${this._overlayEntity}`, String(this._backgroundPosition)); }
+      catch { /* The selected background still works during the current session. */ }
+    };
+    for (const screen of this.shadowRoot.querySelectorAll(".compass, .wind-screen, .energy-screen, .compact-production")) {
+      screen.addEventListener("click", cycleBackground);
+    }
+    this.shadowRoot.querySelector(".custom-landscape").addEventListener("click", event => {
+      if (event.target.closest(".custom-vignette")) cycleBackground(event);
+    });
+    for (const group of this._productionGroups) this._installProductionDrag(group);
+    const solarTimes = this.shadowRoot.querySelector(".solar-times");
+    const toggleSolarTimes = () => {
+      this._solarTimeMode = this._solarTimeMode === "local" ? "utc" : "local";
+      try { localStorage.setItem(`flore-solaris:solar-time-mode:${this._overlayEntity}`, this._solarTimeMode); }
+      catch { /* The selected time mode still works during the current session. */ }
+      this._render(true);
+    };
+    solarTimes.addEventListener("click", toggleSolarTimes);
+    solarTimes.addEventListener("keydown", event => {
+      if (event.key === "Enter" || event.key === " ") { event.preventDefault(); toggleSolarTimes(); }
     });
     this._overlayInputs = [...this.shadowRoot.querySelectorAll("[data-overlay]")];
     for (const checkbox of this._overlayInputs) {
@@ -945,6 +940,7 @@ class FloreSolarisCard extends HTMLElement {
 
   setConfig(config) {
     this._config = config;
+    this.shadowRoot.querySelector(".replay-open").hidden = !!config.replay_mode;
     this._measurements.setConfig(config);
     this._observeVignettes();
     this._previousState = undefined;
@@ -1322,20 +1318,15 @@ class FloreSolarisCard extends HTMLElement {
     if (this._energyGauges[1].parentElement !== secondParent) secondParent.append(this._energyGauges[1]);
     this._productionScreens.hidden = !readings.length;
     this._secondaryProduction.hidden = !split;
-    this._productionSettings.hidden = !readings.length;
     for (const group of this._productionGroups) group.toggleAttribute("data-separate", separate);
     this._stage.toggleAttribute("data-dual-energy", separate);
     this._stage.toggleAttribute("data-energy", Boolean(readings.length));
     for (const [index, screen] of this._energyGauges.entries()) {
       const energy = readings[index];
       screen.hidden = !energy;
-      const picker = this._productionPositionPickers[index];
-      picker.block.hidden = !energy;
       if (!energy) continue;
       screen.toggleAttribute("data-total", total);
       const label = energy.label || `Canal ${energy.channel ?? index + 1}`;
-      picker.title.textContent = `${label} · ${POSITION_LABELS[this._productionPositions[index]]}`;
-      picker.select(this._productionPositions[index]);
       const caption = screen.querySelector(".energy-channel");
       caption.textContent = label;
       caption.title = label;
@@ -1390,8 +1381,8 @@ class FloreSolarisCard extends HTMLElement {
   }
 
   _setCartoucheBackground(value) {
-    const position = Number.isFinite(value) ? Math.min(100, Math.max(0, Math.round(value))) : 0;
-    this._backgroundRange.value = String(position);
+    const position = Number.isFinite(value) ? Math.min(100, Math.max(0, Math.round(value / 10) * 10)) : 0;
+    this._backgroundPosition = position;
     const darkAlpha = position <= 50 ? Math.round(235 * (1 - position / 50)) : 0;
     const whiteAlpha = position > 50 ? Math.round(64 * ((position - 50) / 50)) : 0;
     const background = position === 0 ? "#122126eb" : position === 50 ? "transparent"
@@ -1402,13 +1393,52 @@ class FloreSolarisCard extends HTMLElement {
       ? "radial-gradient(circle, transparent 57%, #a9c5cc27 58%, transparent 60%)" : "transparent");
     this._card.style.setProperty("--cartouche-text-shadow", position === 0 ? "none" : "0 1px 3px #000e, 0 0 5px #000b");
     this._card.style.setProperty("--cartouche-object-shadow", position === 0 ? "none" : "drop-shadow(0 1px 2px #000d)");
-    this._backgroundOutput.textContent = position === 0 ? "Opaque"
-      : position < 50 ? `Sombre · ${Math.round(darkAlpha / 2.55)} %`
-        : position === 50 ? "Transparent" : `Blanc léger · ${Math.round(whiteAlpha / 2.55)} %`;
+  }
+
+  _installProductionDrag(group) {
+    let drag = null;
+    group.addEventListener("pointerdown", event => {
+      if (event.button !== 0 || group.hidden) return;
+      drag = { id: event.pointerId, x: event.clientX, y: event.clientY, moved: false };
+      group.setPointerCapture(event.pointerId);
+    });
+    group.addEventListener("pointermove", event => {
+      if (!drag || event.pointerId !== drag.id) return;
+      const dx = event.clientX - drag.x, dy = event.clientY - drag.y;
+      if (!drag.moved && Math.hypot(dx, dy) < 8) return;
+      drag.moved = true;
+      group.dataset.dragging = "";
+      group.style.transform = `translate(${dx}px, ${dy}px)`;
+    });
+    const finish = event => {
+      if (!drag || event.pointerId !== drag.id) return;
+      const moved = drag.moved;
+      const dx = event.clientX - drag.x, dy = event.clientY - drag.y;
+      drag = null;
+      group.style.transform = "";
+      delete group.dataset.dragging;
+      if (!moved || event.type === "pointercancel") return;
+      this._suppressCartoucheClick = Date.now() + 600;
+      const bounds = this._stage.getBoundingClientRect();
+      const box = group.getBoundingClientRect();
+      const x = box.left + box.width / 2 + dx;
+      const y = box.top + box.height / 2 + dy;
+      const column = Math.max(0, Math.min(2, Math.floor(3 * (x - bounds.left) / bounds.width)));
+      const row = Math.max(0, Math.min(2, Math.floor(3 * (y - bounds.top) / bounds.height)));
+      const slot = `${["top", "middle", "bottom"][row]}-${["left", "center", "right"][column]}`;
+      const index = this._productionGroups.indexOf(group);
+      this._productionPositions[index] = slot;
+      try { localStorage.setItem(`flore-solaris:production-positions:${this._overlayEntity}`, JSON.stringify(this._productionPositions)); }
+      catch { /* The dragged position still works during the current session. */ }
+      this._render(true);
+    };
+    group.addEventListener("pointerup", finish);
+    group.addEventListener("pointercancel", finish);
   }
 
   _layoutProduction() {
     if (this._productionScreens.hidden || this._stage.hasAttribute("data-hide-production")) return;
+    if (this._productionGroups.some(group => group.hasAttribute("data-dragging"))) return;
     const { left, top } = this._stage.getBoundingClientRect();
     const originX = left + this._stage.clientLeft, originY = top + this._stage.clientTop;
     const controls = this.shadowRoot.querySelectorAll(".instruments, .stage-tools > :not([hidden]), .views:not([hidden])");
@@ -1446,10 +1476,18 @@ class FloreSolarisCard extends HTMLElement {
     const signature = JSON.stringify(rows);
     if (signature !== this._informationSignature) {
       this._informationSignature = signature;
-      information.replaceChildren(...rows.map(({ level, text, date_time }) => {
+      information.replaceChildren(...rows.map(({ level, text, date_time, code }) => {
         const row = document.createElement("p");
         row.className = "tracker-info";
         row.dataset.severity = level;
+        if ([0, 17, 28].includes(code)) {
+          const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+          icon.classList.add("restart-icon");
+          icon.setAttribute("viewBox", "0 -2 24 24");
+          icon.setAttribute("aria-hidden", "true");
+          icon.innerHTML = '<line x1="12" y1="4" x2="12" y2="12" stroke="#99e600" stroke-width="2" stroke-linecap="round"/><path d="M7 7.5 A7 7 0 1 0 17 7.5" fill="none" stroke="#99e600" stroke-width="2" stroke-linecap="round"/>';
+          row.append(icon);
+        }
         const heading = document.createElement("strong");
         heading.className = "info-level";
         heading.textContent = ["", "Pour info", "À surveiller", "À traiter"][level] ?? "";
@@ -1488,12 +1526,28 @@ class FloreSolarisCard extends HTMLElement {
 
     const solar = attributes?.solar_times;
     const validTime = value => typeof value === "string" && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value);
+    const timeZone = this._hass?.config?.time_zone || Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const today = new Date();
+    let year = today.getFullYear(), month = today.getMonth(), day = today.getDate();
+    try {
+      const parts = Object.fromEntries(new Intl.DateTimeFormat("en-US", {
+        timeZone, year: "numeric", month: "2-digit", day: "2-digit",
+      }).formatToParts(today).map(part => [part.type, Number(part.value)]));
+      year = parts.year; month = parts.month - 1; day = parts.day;
+    } catch { /* The browser date remains available if the HA time zone is invalid. */ }
+    const localTime = value => {
+      const [hour, minute] = value.split(":").map(Number);
+      const instant = new Date(Date.UTC(year, month, day, hour, minute));
+      try { return new Intl.DateTimeFormat("fr-FR", { timeZone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(instant); }
+      catch { return value; }
+    };
     for (const period of SOLAR_TIMES) {
       const value = solar?.[period];
-      this._optionalField(period, validTime(value) && value);
+      this._optionalField(period, validTime(value) && (this._solarTimeMode === "local" ? localTime(value) : value));
     }
     const solarTimes = root.querySelector(".solar-times");
     solarTimes.hidden = !solarTimes.querySelector("[data-optional]:not([hidden])");
+    solarTimes.querySelector(".solar-time-zone").textContent = this._solarTimeMode === "local" ? "LOCALE" : "UTC";
 
     for (const [field, unit] of Object.entries(DETAIL_UNITS)) {
       const value = attributes?.[field];
@@ -1547,6 +1601,9 @@ class FloreSolarisCard extends HTMLElement {
       try { background = Number(localStorage.getItem(`flore-solaris:cartouche-background:${this._overlayEntity}`) ?? 0); }
       catch { /* Opaque remains the default without browser storage. */ }
       this._setCartoucheBackground(background);
+      this._solarTimeMode = "utc";
+      try { if (localStorage.getItem(`flore-solaris:solar-time-mode:${this._overlayEntity}`) === "local") this._solarTimeMode = "local"; }
+      catch { /* UTC remains the default without browser storage. */ }
       this._productionPositions = ["bottom-left", "bottom-left"];
       try {
         const saved = JSON.parse(localStorage.getItem(`flore-solaris:production-positions:${this._overlayEntity}`) || "[]");

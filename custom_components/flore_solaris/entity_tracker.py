@@ -198,7 +198,7 @@ class EntityTrackerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         from astral.sun import azimuth
 
         events = {event: get_astral_event_date(self.hass, event, day) for event in ("sunrise", "noon", "sunset")}
-        times = {key: dt_util.as_local(event).strftime("%H:%M") for key, event in events.items() if event is not None}
+        times = {key: event.strftime("%H:%M") for key, event in events.items() if event is not None}
         details: dict[str, Any] = {"solar_times": times}
         if (sunrise := events["sunrise"]) is not None and (sunset := events["sunset"]) is not None:
             observer = Observer(config.latitude, config.longitude, config.elevation)

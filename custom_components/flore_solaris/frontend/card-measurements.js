@@ -120,7 +120,8 @@ export const measurementStyles = `
   .custom-landscape .custom-slot[data-slot$="-center"] { justify-self: center; }
   .custom-landscape .custom-slot[data-slot$="-right"] { justify-self: end; }
   .custom-vignette {
-    background: #122126eb; color: #edf5f2; border: 1px solid #d5edf152;
+    background: var(--cartouche-background, #122126eb); color: #edf5f2; border: 1px solid #d5edf152;
+    text-shadow: var(--cartouche-text-shadow, none);
     border-radius: 10px; padding: 6px 9px;
   }
   .custom-vignette .custom-reading { display: grid; line-height: 1.26; }

@@ -199,6 +199,10 @@ class TrackerClient:
     async def read_information(self) -> str:
         return await self._read("AJax_MsgAlerte?Info=1", ClientResponse.text)
 
+    async def read_saved_messages(self) -> str:
+        """Return the replay journal retained by recent tracker firmware."""
+        return await self._read("AJax_MsgAlerte?Garde=1", ClientResponse.text)
+
     async def read_diagnostic(self) -> dict[str, Any]:
         return await self.get_json("data_diagnostic.json")
 
