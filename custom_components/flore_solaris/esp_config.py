@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from math import acos, asin, atan2, cos, degrees, radians, sin, sqrt
 import re
 from zlib import crc32
 
@@ -100,3 +101,34 @@ def configuration_from_export(config: dict) -> tuple[dict, dict]:
         and motors["TypeDeSuivi"] != "3"
     ) else 0
     return motors, sensors
+
+
+def light_window(midnight: int, settings: dict) -> tuple[int, int]:
+    """Début et fin de la courbe en s après minuit UTC, calculés comme le firmware.
+
+    Firmware : InitStatsLuminositeDuJour (lever - 30 min, coucher + 30 min).
+    Bibliothèque SolarCalculator : calcSunriseSunset, 1 itération, hauteur -0,8333° moins la correction d'altitude.
+    """
+    lat, lon = radians(float(settings["latitude"])), float(settings["longitude"])
+    altitude = float(settings.get("Altitude_site_m", 0))
+    h0 = radians(-0.8333 - (1.76 / 60 * sqrt(altitude) if altitude > 0 else 0))
+    day = midnight // 86400 + 2440587.5 - 2451545
+
+    def rise_set(m: float) -> tuple[float, float, float]:
+        t = (day + m) / 36525
+        anomaly = radians((357.52911 + t * 35999.05029) % 360)
+        longitude = radians((280.46646 + t * 36000.76983) % 360 + sin(anomaly) * 1.914602
+                            + sin(2 * anomaly) * 0.019993 - 0.00569)
+        obliquity = radians(23.4392911 - t * 0.0130042)
+        ra = degrees(atan2(cos(obliquity) * sin(longitude), cos(longitude)))
+        dec = asin(sin(obliquity) * sin(longitude))
+        sidereal = ((100.46061837 + 0.98564736629 * day) % 360 + 360.985647 * m) % 360
+        half = degrees(acos(max(-1, min(1, (sin(h0) - sin(lat) * sin(dec)) / (cos(lat) * cos(dec))))))
+        transit = (ra - lon - sidereal + m * 360) % 360 / 360
+        return transit, transit - half / 360, transit + half / 360
+
+    m = list(rise_set(0.5 - lon / 360))
+    m = [rise_set(m[j])[j] for j in range(3)]
+    start = max(int(m[1] * 24 * 3600) - 1800, 0)  # même ordre de calcul que le firmware (sunrise en h, puis s)
+    end = min(int(m[2] * 24 * 3600) + 1800, 86399)
+    return start, max(end, start + 1)

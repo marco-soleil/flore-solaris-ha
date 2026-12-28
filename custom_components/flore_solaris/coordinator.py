@@ -22,7 +22,7 @@ from .api import TrackerAuthError, TrackerClient, TrackerError, _number, normali
 from .const import CONFIG_REFRESH_SECONDS, DOMAIN, POLL_SECONDS
 from .energy import EnergyReader, resolve_energy_entities
 from .entity_tracker import EntityTrackerCoordinator
-from .esp_config import configuration_from_export
+from .esp_config import configuration_from_export, light_window
 from .mqtt_state import mqtt_snapshot
 from .telemetry import (
     actuator_position, cabinet_severity, cloud_readings, diagnostic_targets,
@@ -80,6 +80,8 @@ class TrackerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._mqtt_state_topic: str | None = None
         self._mqtt_power_started = False
         self._mqtt_stale_handle: TimerHandle | None = None
+        self._light_day = (-1, 0, 10)  # minuit UTC, début de la courbe (s), écart entre points (s)
+        self.live_site = None  # envoi vers le site (live_site.py), seulement si l'option est activée
         if imported := entry.data.get("esp_config"):
             self.configuration = configuration_from_export(imported)
             entry.async_on_unload(self._stop_mqtt)
@@ -135,9 +137,11 @@ class TrackerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     @callback
     def _mqtt_message(self, message: mqtt.ReceiveMessage) -> None:
+        if self.live_site is not None:
+            self.live_site.message(message.payload)
         try:
             assert self.configuration is not None
-            snapshot, live = mqtt_snapshot(message.payload, *self.configuration)
+            snapshot, live = mqtt_snapshot(message.payload, *self.configuration, self._latest_point())
         except (TrackerError, ValueError) as err:
             LOGGER.warning("Trame MQTT ignorée pour %s : %s", self.config_entry.title, err)
             return
@@ -151,15 +155,30 @@ class TrackerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         snapshot["cabinet_alerts"] = cabinet_alerts
         snapshot["cabinet_severity"] = cabinet_severity(cabinet_alerts, snapshot["information"])
         entity_ids = resolve_energy_entities(self._registry, self._options)
+        name = message.topic[len("homeassistant/"):-len("_state")]
+        mqtt_energy_ids = tuple(
+            self._registry.async_get_entity_id("sensor", "mqtt", f"{name}_Canal_{channel}_kWh")
+            for channel in (1, 2)
+        )
         self.async_set_updated_data({
             **snapshot,
             "address": urlsplit(self.client.address).netloc,
             "received_at": int(time()), "position_valid": True,
-            "energy": self._energy.read(entity_ids, live, sensors),
+            "energy": self._energy.read(entity_ids, live, sensors, mqtt_energy_ids),
         })
         if self._mqtt_stale_handle is not None:
             self._mqtt_stale_handle.cancel()
         self._mqtt_stale_handle = get_running_loop().call_later(65, self._mqtt_stale)
+
+    def _latest_point(self) -> int:
+        """N° du point de courbe en cours, comme MajCourbeLuminosite_1s du firmware (fenêtre calculée une fois par jour)."""
+        now = int(time())
+        midnight = now - now % 86400
+        if midnight != self._light_day[0]:
+            start, end = light_window(midnight, self.configuration[1])
+            self._light_day = (midnight, start, max(10, (end - start) // 1079))
+        _, start, step = self._light_day
+        return (now - midnight - start) // step
 
     @callback
     def _mqtt_stale(self) -> None:

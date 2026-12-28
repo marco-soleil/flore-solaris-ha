@@ -12,8 +12,12 @@ from .telemetry import cabinet_severity, diagnostic_targets
 TIMES = re.compile(r"(?:[01]\d|2[0-3]):[0-5]\d\Z")
 
 
-def mqtt_snapshot(payload: str, motors: dict, sensors: dict) -> tuple[dict[str, Any], dict[str, Any]]:
-    """Accept only the new short-key frame; return the card snapshot and JSY readings."""
+def mqtt_snapshot(payload: str, motors: dict, sensors: dict, latest: int) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Accept only the new short-key frame; return the card snapshot and JSY readings.
+
+    latest : n° du point de courbe en cours ; la lumière en direct ne vient que d'un point récent,
+    pas d'un point renvoyé pendant un rattrapage.
+    """
     try:
         raw = json.loads(payload)
     except (ValueError, TypeError) as err:
@@ -27,8 +31,9 @@ def mqtt_snapshot(payload: str, motors: dict, sensors: dict) -> tuple[dict[str, 
     light = None
     if isinstance(raw.get("c"), str):
         parts = raw["c"].split(",", 2)
-        if len(parts) == 3:
+        if len(parts) == 3 and parts[0].isdigit() and int(parts[0]) >= latest - 1:
             light = _number(parts[1])
+            light = min(4095, max(0, light * 0.1638)) if light is not None else None
     live = {
         "trackAz": raw.get("at"), "trackEl": raw.get("et"),
         "sunAz": raw.get("az"), "sunEl": raw.get("el"),
@@ -41,8 +46,7 @@ def mqtt_snapshot(payload: str, motors: dict, sensors: dict) -> tuple[dict[str, 
         "PressAtmosHPA": raw.get("p"), "TempModuleRTC": raw.get("tb"),
         "U_Batt_Corrige": raw.get("u"), "ESP_On": on,
         "PW1": raw.get("w1"), "PW2": raw.get("w2"),
-        "EJ1": _number(raw.get("k1")) * 1000 if _number(raw.get("k1")) is not None else None,
-        "EJ2": _number(raw.get("k2")) * 1000 if _number(raw.get("k2")) is not None else None,
+        "k1": raw.get("k1"), "k2": raw.get("k2"),
         "Luminosite": light,
     }
     snapshot = normalize_snapshot(motors, sensors, live)

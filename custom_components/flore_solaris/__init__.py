@@ -15,12 +15,13 @@ from .const import CONF_ADDRESS, CONF_ENTITIES, DOMAIN, FRONTEND_PATH
 from .config_upload import ESPConfigUploadView
 from .coordinator import TrackerConfigEntry, TrackerCoordinator, create_client
 from .entity_tracker import EntityTrackerCoordinator
+from .live_site import LiveSite
 from .production_push import start_production_push, stop_production_push
 from .terrain import TerrainView
 from .replay import ReplayView
 
 PLATFORMS = [Platform.SENSOR]
-FRONTEND_MODULE = f"{FRONTEND_PATH}/flore-solaris-card.js?v=0.1.37"
+FRONTEND_MODULE = f"{FRONTEND_PATH}/flore-solaris-card.js?v=0.1.38"
 LOADED_ENTRIES: HassKey[set[str]] = HassKey(f"{DOMAIN}_loaded_entries")
 
 
@@ -47,6 +48,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: TrackerConfigEntry) -> b
         client = create_client(hass, entry.data[CONF_ADDRESS], entry.data.get(CONF_PASSWORD, ""))
         coordinator = TrackerCoordinator(hass, entry, client)
         if entry.data.get("esp_config"):
+            if entry.options.get("site_send") and entry.options.get("site_url"):
+                coordinator.live_site = LiveSite(hass, entry, entry.options["site_url"], entry.options.get("site_key", ""))
             await coordinator.async_start_mqtt()
         else:
             await coordinator.async_config_entry_first_refresh()

@@ -12,7 +12,7 @@ from homeassistant.const import CONF_NAME, CONF_PASSWORD, STATE_UNAVAILABLE, STA
 from homeassistant.data_entry_flow import section
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
-from homeassistant.helpers.selector import ColorRGBSelector, EntitySelector, NumberSelector, SelectSelector, TextSelector
+from homeassistant.helpers.selector import BooleanSelector, ColorRGBSelector, EntitySelector, NumberSelector, SelectSelector, TextSelector
 
 from .api import TrackerAuthError, TrackerError, normalize_address, normalize_snapshot
 from .const import (
@@ -354,13 +354,15 @@ class FloreSolarisOptionsFlow(config_entries.OptionsFlowWithReload):
         if user_input is not None:
             user_input = {**user_input, **user_input.get("second_circuit", {}), **user_input.get("display", {}), **user_input.get("landscape", {}), **user_input.get("appearance", {}), **user_input.get("environment", {}),
                           **user_input.get("forecast", {}), **user_input.get("wind", {}),
-                          **user_input.get("weather_readings", {}), **user_input.get("commands", {})}
+                          **user_input.get("weather_readings", {}), **user_input.get("commands", {}),
+                          **user_input.get("live_site", {})}
             environment_fields = (
                 "forecast_source", "wind_source", "wind_bearing_source", "wind_peak_source",
                 "weather_display", "wind_position", "wind_bearing_position", "wind_peak_position",
                 "weather_position", "auto_switch", "safety_switch",
                 "landscape_mode", "terrain_vegetation", "terrain_distance",
                 "panel_count", "panel_layout", "structure_color_rgb",
+                "site_send", "site_url", "site_key",
             )
             selected = {
                 CONF_ENERGY_SOURCE: user_input[CONF_ENERGY_SOURCE],
@@ -397,6 +399,10 @@ class FloreSolarisOptionsFlow(config_entries.OptionsFlowWithReload):
             ):
                 if set(selected[first]) & set(selected[second]):
                     errors["base"] = "duplicate_meter"
+            if selected.get("site_send") and (
+                not str(selected.get("site_url", "")).startswith("https://") or not selected.get("site_key")
+            ):
+                errors["base"] = "live_site"
             if not errors:
                 return self.async_create_entry(title="", data=selected)
             suggested = user_input
@@ -416,6 +422,7 @@ class FloreSolarisOptionsFlow(config_entries.OptionsFlowWithReload):
                 "weather_position", "auto_switch", "safety_switch",
                 "landscape_mode", "terrain_vegetation", "terrain_distance",
                 "panel_count", "panel_layout", "structure_color_rgb",
+                "site_send", "site_url", "site_key",
             ) if field in options})
 
         mode = ["auto", "jsy_2", "jsy_both", "entities", "none"]
@@ -507,6 +514,11 @@ class FloreSolarisOptionsFlow(config_entries.OptionsFlowWithReload):
             probatio.Optional("auto_switch"): SWITCH_ENTITY,
             probatio.Optional("safety_switch"): SWITCH_ENTITY,
         })
+        live_site = probatio.Schema({
+            probatio.Required("site_send", default=False): BooleanSelector(),
+            probatio.Optional("site_url"): TextSelector({"type": "url"}),
+            probatio.Optional("site_key"): TextSelector({"type": "password"}),
+        })
         schema = probatio.Schema({
             probatio.Required(CONF_ENERGY_SOURCE, default="auto"): SelectSelector({
                 "options": mode, "translation_key": "energy_source",
@@ -539,6 +551,9 @@ class FloreSolarisOptionsFlow(config_entries.OptionsFlowWithReload):
             **({probatio.Optional("landscape"): section(
                 self.add_suggested_values_to_schema(landscape, suggested), {"collapsed": True}
             )} if CONF_ENTITIES not in self.config_entry.data else {}),
+            **({probatio.Optional("live_site"): section(
+                self.add_suggested_values_to_schema(live_site, suggested), {"collapsed": True}
+            )} if self.config_entry.data.get("esp_config") else {}),
         })
         return self.async_show_form(
             step_id="init",

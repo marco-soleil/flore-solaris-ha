@@ -322,13 +322,25 @@
               "auto_switch": "Interrupteur « Mode automatique »",
               "safety_switch": "Interrupteur « Position de sécurité »"
             }
+          },
+          "live_site": {
+            "name": "Envoi au site « En live chez Marcos »",
+            "data": {
+              "site_send": "Envoyer au site",
+              "site_url": "Adresse de réception (https://…)",
+              "site_key": "Clé secrète"
+            },
+            "data_description": {
+              "site_send": "Désactivé par défaut. Chaque message du traqueur part vers le site, avec l'ID de l'ESP et l'heure de réception."
+            }
           }
         }
       }
     },
     "error": {
       "unknown_input": "Cette entité est introuvable dans Home Assistant.",
-      "duplicate_meter": "Chaque capteur de puissance ou d’énergie doit appartenir à un seul des deux circuits."
+      "duplicate_meter": "Chaque capteur de puissance ou d’énergie doit appartenir à un seul des deux circuits.",
+      "live_site": "Pour envoyer au site, il faut une adresse en https:// et une clé."
     }
   }
 }

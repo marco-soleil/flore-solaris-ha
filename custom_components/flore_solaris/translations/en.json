@@ -322,13 +322,25 @@
               "auto_switch": "Automatic mode switch",
               "safety_switch": "Safety position switch"
             }
+          },
+          "live_site": {
+            "name": "Send to the website (live demo)",
+            "data": {
+              "site_send": "Send to the website",
+              "site_url": "Receiving address (https://…)",
+              "site_key": "Secret key"
+            },
+            "data_description": {
+              "site_send": "Off by default. Every tracker message is sent to the website with the ESP ID and reception time."
+            }
           }
         }
       }
     },
     "error": {
       "unknown_input": "This entity could not be found in Home Assistant.",
-      "duplicate_meter": "Each power or energy sensor must belong to only one of the two circuits."
+      "duplicate_meter": "Each power or energy sensor must belong to only one of the two circuits.",
+      "live_site": "Sending to the website needs an https:// address and a key."
     }
   }
 }

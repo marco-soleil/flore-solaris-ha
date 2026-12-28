@@ -50,7 +50,7 @@ function parseTracker(payload, fallback, day, zone) {
   const base = Number(raw.J) || Math.floor(Number(stat.DATE_UTC || Date.now() / 1000) / 86400) * 86400;
   const start = Number(raw.D ?? (Number(stat.debutReel) * 3600 - 1800));
   const end = Number(raw.F ?? (Number(stat.finReel) * 3600 + 1800));
-  const step = Math.max(1, Math.floor((end - start) / 1079));
+  const step = Math.max(10, Math.floor((end - start) / 1079)); // comme le firmware : 10 s au moins
   const lat = Number(sensors.latitude), lon = Number(sensors.longitude);
   const optimized = Number(sensors.OptimProdDesactivee) !== 1
     && Number(sensors.DureeDepuisPositionNuage) > 0 && Number(sensors.OptimConfig) > 0;

@@ -77,6 +77,7 @@ class EnergyReader:
         self._on_ready = on_ready
         self._solar_key = None
         self._sunrise: datetime | None = None
+        self._midnight_day = None
         self._history: dict[tuple[str, ...], SunriseHistory] = {}
 
     def async_stop(self) -> None:
@@ -88,6 +89,7 @@ class EnergyReader:
     def read(
         self, entity_ids: dict[str, list[str | None]], live: Mapping[str, Any] | None = None,
         sensors: Mapping[str, Any] | None = None,
+        mqtt_energy_ids: tuple[str | None, ...] | None = None,
     ) -> dict[str, Any] | None:
         if self._source == "none":
             return None
@@ -99,6 +101,9 @@ class EnergyReader:
             for channel in channels:
                 power = _number(live.get(f"PW{channel}"))
                 wh = _number(live.get(f"EJ{channel}"))
+                if wh is None and mqtt_energy_ids is not None:
+                    daily = self._since_midnight(mqtt_energy_ids[channel - 1], _number(live.get(f"k{channel}")))
+                    wh = daily * 1000 if daily is not None else None
                 label = labels[channel - 1].strip() if len(labels) >= channel else ""
                 maximum = CONF_PEAK_POWER_2 if channel == 2 and len(channels) == 2 else CONF_PEAK_POWER
                 jsy.append(self._result(power, wh / 1000 if wh is not None else None, channel, label, maximum))
@@ -162,6 +167,26 @@ class EnergyReader:
             values.append(value)
         return values or None
 
+    def _since_midnight(self, entity_id: str | None, current: float | None) -> float | None:
+        if entity_id is None or current is None:
+            return None
+        now = dt_util.now()
+        if now.date() != self._midnight_day:
+            self.async_stop()
+            self._midnight_day = now.date()
+        history = self._history.setdefault(("midnight", entity_id), SunriseHistory())
+        if history.indexes is None:
+            idle = history.task is None or history.task.done()
+            if idle and monotonic() >= history.retry_at and "recorder" in self._hass.config.components:
+                history.retry_at = monotonic() + HISTORY_RETRY_SECONDS
+                midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
+                history.task = self._hass.async_create_background_task(
+                    self._async_read_indexes(midnight, (entity_id,), history), "flore_solaris midnight energy"
+                )
+            return None
+        daily = current - history.indexes[0]
+        return daily if daily >= 0 else None
+
     def _since_sunrise(self, entity_ids: list[str | None]) -> float | None:
         current = self._current(entity_ids, EnergyConverter, UnitOfEnergy.KILO_WATT_HOUR)
         if current is None:
@@ -192,13 +217,13 @@ class EnergyReader:
         deltas = [end - start for end, start in zip(current, history.indexes, strict=True)]
         return _sum(deltas) if all(delta >= 0 for delta in deltas) else None
 
-    async def _async_read_indexes(self, sunrise: datetime, ids: tuple[str, ...], cache: SunriseHistory) -> None:
+    async def _async_read_indexes(self, start: datetime, ids: tuple[str, ...], cache: SunriseHistory) -> None:
         try:
             recorder = get_instance(self._hass)
             if not recorder.async_db_ready.done() or not recorder.async_db_ready.result():
                 return
             history = await recorder.async_add_executor_job(
-                get_significant_states, self._hass, sunrise, sunrise, list(ids)
+                get_significant_states, self._hass, start, start, list(ids)
             )
             indexes = []
             for entity_id in ids:
@@ -211,4 +236,4 @@ class EnergyReader:
             if self._on_ready is not None:
                 self._on_ready()
         except SQLAlchemyError:
-            LOGGER.debug("Unable to read the energy meters at sunrise", exc_info=True)
+            LOGGER.debug("Unable to read the energy meters at the day boundary", exc_info=True)
