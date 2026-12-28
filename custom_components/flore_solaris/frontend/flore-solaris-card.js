@@ -16,7 +16,7 @@ const displayAngle = value => Number.isFinite(value) ? `${format.format(value)}Â
 const isTracker = state => state?.attributes?.flore_solaris === true;
 const trackerStates = hass => Object.values(hass?.states ?? {}).filter(isTracker);
 const configuredEntity = hass => Object.values(hass?.states ?? {}).find(isTracker)?.entity_id;
-const CARD_VERSION = "0.1.35";
+const CARD_VERSION = "0.1.36";
 function terrainNearBuffer(close) {
   const { size, step_m: step, altitudes_m: heights } = close;
   const at = (x, y) => {
@@ -759,7 +759,7 @@ class FloreSolarisCard extends HTMLElement {
     this.attachShadow({ mode: "open" }).append(template.content.cloneNode(true));
     this.shadowRoot.querySelector(".replay-open").addEventListener("click", async () => {
       if (!this._hass || !this._config?.entity) return;
-      const { openReplay } = await import("./replay-card.js?v=0.1.35");
+      const { openReplay } = await import("./replay-card.js?v=0.1.36");
       openReplay(this._hass, this._config);
     });
     this._measurements = new CardMeasurements(this.shadowRoot);

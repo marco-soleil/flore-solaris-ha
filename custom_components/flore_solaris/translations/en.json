@@ -253,6 +253,9 @@
           "energy_entities": "Cumulative energy meters",
           "energy_name": "First circuit name (Home Assistant sensors)"
         },
+        "data_description": {
+          "power_entities": "Without a JSY, these watts are also sent to the tracker for its replay."
+        },
         "sections": {
           "second_circuit": {
             "name": "Second circuit",

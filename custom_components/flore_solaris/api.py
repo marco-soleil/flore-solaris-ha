@@ -187,6 +187,11 @@ class TrackerClient:
 
         return await self._read(path, decode)
 
+    async def read_mqtt_name(self) -> str:
+        """Nom MQTT du traqueur (« MQTT – Préfixe », page Réseau), codé « 116-114-…- » par le firmware."""
+        data = await self.get_json("data.json")
+        return "".join(chr(int(code)) for code in str(data.get("mqtt_prefix", "")).split("-") if code.isdigit())
+
     async def read_configuration(self) -> tuple[dict[str, Any], dict[str, Any]]:
         return await self.get_json("data_moteurs.json"), await self.get_json("data_capteurs.json")
 

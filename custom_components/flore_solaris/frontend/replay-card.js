@@ -42,7 +42,10 @@ function solarPosition(lat, lon, timestamp) {
 
 function parseTracker(payload, fallback, day, zone) {
   const { samples: raw, static: stat, sensors, motors } = payload;
-  const positions = raw.Z || "", light = String(raw.C || "").split(",").map(Number), count = Math.floor(positions.length / 4);
+  const positions = raw.Z || "", light = String(raw.C || "").split(",").map(Number);
+  const recordedCount = Number(raw.I);
+  const stride = recordedCount > 0 && positions.length === recordedCount * 8 ? 8 : 4;
+  const count = Math.floor(positions.length / stride);
   const hasLight = light.some(value => value > 0);
   const base = Number(raw.J) || Math.floor(Number(stat.DATE_UTC || Date.now() / 1000) / 86400) * 86400;
   const start = Number(raw.D ?? (Number(stat.debutReel) * 3600 - 1800));
@@ -57,9 +60,10 @@ function parseTracker(payload, fallback, day, zone) {
   const rows = [], stored = payload.history_rows || [];
   let actual = 0, fixed = 0;
   for (let k = 0; k < count; k++) {
-    const bytes = positions.slice(k * 4, k * 4 + 4);
+    const bytes = positions.slice(k * stride, k * stride + stride);
     if (bytes.length < 4 || bytes.startsWith("FF")) continue;
-    const timestamp = base + start + k * step, az = parseInt(bytes.slice(0, 2), 16) * 1.5, el = parseInt(bytes.slice(2), 16) / 2;
+    const timestamp = base + start + k * step, az = parseInt(bytes.slice(0, 2), 16) * 1.5, el = parseInt(bytes.slice(2, 4), 16) / 2;
+    const watts = stride === 8 ? parseInt(bytes.slice(4, 8), 16) : null;
     const [sunAz, sunEl] = solarPosition(lat, lon, timestamp);
     const shadowByte = parseInt(String(raw.K || "").slice(Math.floor((k * step) / 300) * 4, Math.floor((k * step) / 300) * 4 + 2), 16);
     const factors = String(raw.K || "").slice(Math.floor((k * step) / 300) * 4, Math.floor((k * step) / 300) * 4 + 4);
@@ -72,7 +76,7 @@ function parseTracker(payload, fallback, day, zone) {
     rows.push([timestamp, { ...fallback, tracker_azimuth: az, tracker_elevation: el, sun_azimuth: sunAz,
       sun_elevation: sunEl, brightness: hasLight && Number.isFinite(light[k]) ? light[k] * 4 : null,
       brightness_unit: "lux", shadow_known: Number.isFinite(shadowByte) && shadowByte >= 128,
-      energy: history?.energy ?? null, historic_weather: history?.historic_weather ?? null,
+      energy: history?.energy ?? (watts !== null ? { power: watts } : null), historic_weather: history?.historic_weather ?? null,
       replay_light: history?.replay_light ?? null,
       wind: history?.wind ?? null, wind_peak: history?.wind_peak ?? null,
       wind_bearing: history?.wind_bearing ?? null, temperature: history?.temperature ?? null,

@@ -253,6 +253,9 @@
           "energy_entities": "Compteurs d’énergie cumulée",
           "energy_name": "Nom du premier circuit (capteurs HA)"
         },
+        "data_description": {
+          "power_entities": "Sans JSY, ces W sont aussi envoyés au traqueur pour son film."
+        },
         "sections": {
           "second_circuit": {
             "name": "Deuxième circuit",

@@ -14,11 +14,12 @@ from homeassistant.util.hass_dict import HassKey
 from .const import CONF_ADDRESS, CONF_ENTITIES, DOMAIN, FRONTEND_PATH
 from .coordinator import TrackerConfigEntry, TrackerCoordinator, create_client
 from .entity_tracker import EntityTrackerCoordinator
+from .production_push import start_production_push, stop_production_push
 from .terrain import TerrainView
 from .replay import ReplayView
 
 PLATFORMS = [Platform.SENSOR]
-FRONTEND_MODULE = f"{FRONTEND_PATH}/flore-solaris-card.js?v=0.1.35"
+FRONTEND_MODULE = f"{FRONTEND_PATH}/flore-solaris-card.js?v=0.1.36"
 LOADED_ENTRIES: HassKey[set[str]] = HassKey(f"{DOMAIN}_loaded_entries")
 
 
@@ -44,6 +45,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: TrackerConfigEntry) -> b
         client = create_client(hass, entry.data[CONF_ADDRESS], entry.data.get(CONF_PASSWORD, ""))
         coordinator = TrackerCoordinator(hass, entry, client)
         await coordinator.async_config_entry_first_refresh()
+        start_production_push(hass, entry, client)  # sans JSY : W des capteurs HA vers le traqueur
     entry.runtime_data = coordinator
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
 
@@ -65,6 +67,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: TrackerConfigEntry) -> 
     """Unload the tracker and stop polling."""
     if not await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
         return False
+    await stop_production_push(hass, entry)
     loaded_entries = hass.data[LOADED_ENTRIES]
     loaded_entries.discard(entry.entry_id)
     if not loaded_entries:
