@@ -62,7 +62,7 @@ class FloreSolarisSensor(CoordinatorEntity[TrackerCoordinator | EntityTrackerCoo
     @property
     def native_value(self) -> str | None:
         status = self.coordinator.data
-        if not self.coordinator.last_update_success or not status["position_valid"]:
+        if status is None or not self.coordinator.last_update_success or not status["position_valid"]:
             return None
         if status["alarm"]:
             return "Alerte"
@@ -85,7 +85,7 @@ class FloreSolarisSensor(CoordinatorEntity[TrackerCoordinator | EntityTrackerCoo
         for key in ("auto_switch", "safety_switch"):
             if reference := options.get(key):
                 display[key] = er.async_resolve_entity_id(registry, reference) or reference
-        attributes = {"flore_solaris": True, **self.coordinator.data, "display_options": display}
+        attributes = {"flore_solaris": True, **(self.coordinator.data or {}), "display_options": display}
         if isinstance(self.coordinator, TrackerCoordinator):
             attributes["terrain_entry_id"] = self._entry_id
         if self._position_from_card:
@@ -98,7 +98,8 @@ REPLAY_FIELDS = (
     "brightness", "brightness_unit", "energy", "message_color", "message",
     "automatic", "safety", "alarm", "horizontal_active", "vertical_active",
     "tracking_type", "endstops", "wind", "wind_peak", "wind_bearing",
-    "temperature", "humidity", "pressure",
+    "temperature", "humidity", "pressure", "shadow_known",
+    "mqtt_event_c", "mqtt_event_k", "mqtt_event_j",
 )
 
 
@@ -117,6 +118,7 @@ class FloreSolarisReplaySensor(CoordinatorEntity[TrackerCoordinator | EntityTrac
         self._attr_unique_id = f"{identifier}_replay"
         self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, identifier)})
         self._minute = int(time() // 60)
+        self._last_mqtt_events = None
 
     @property
     def available(self) -> bool:
@@ -149,6 +151,9 @@ class FloreSolarisReplaySensor(CoordinatorEntity[TrackerCoordinator | EntityTrac
 
     def _handle_coordinator_update(self) -> None:
         minute = int(time() // 60)
-        if minute != self._minute:
+        data = self.coordinator.data or {}
+        events = tuple(data.get(key) for key in ("mqtt_event_c", "mqtt_event_k", "mqtt_event_j"))
+        if minute != self._minute or events != self._last_mqtt_events:
             self._minute = minute
+            self._last_mqtt_events = events
             self.async_write_ha_state()

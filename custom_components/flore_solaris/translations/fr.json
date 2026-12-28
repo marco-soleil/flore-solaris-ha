@@ -245,7 +245,7 @@
     "step": {
       "init": {
         "title": "Configurer Flore Solaris",
-        "description": "Choisis la source et saisis la puissance crête pour régler l’échelle. Le mode automatique utilise le canal 1 du JSY lorsqu’il est disponible. Les compteurs Home Assistant sont lus depuis le lever du soleil.",
+        "description": "Choisis la source et saisis la puissance crête pour régler l’échelle. Le mode automatique utilise le canal 1 du JSY lorsqu’il est disponible. Les compteurs Home Assistant sont lus depuis le lever du soleil. Pour un traqueur Flore Solaris, règle MQTTRepet à moins de 30 s dans les réglages MQTT de l’ESP.",
         "data": {
           "energy_source": "Source des mesures",
           "peak_power": "Puissance crête (canal 1 ou circuit unique)",

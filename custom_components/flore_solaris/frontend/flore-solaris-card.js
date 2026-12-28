@@ -16,7 +16,7 @@ const displayAngle = value => Number.isFinite(value) ? `${format.format(value)}�
 const isTracker = state => state?.attributes?.flore_solaris === true;
 const trackerStates = hass => Object.values(hass?.states ?? {}).filter(isTracker);
 const configuredEntity = hass => Object.values(hass?.states ?? {}).find(isTracker)?.entity_id;
-const CARD_VERSION = "0.1.36";
+const CARD_VERSION = "0.1.37";
 function terrainNearBuffer(close) {
   const { size, step_m: step, altitudes_m: heights } = close;
   const at = (x, y) => {
@@ -759,7 +759,7 @@ class FloreSolarisCard extends HTMLElement {
     this.attachShadow({ mode: "open" }).append(template.content.cloneNode(true));
     this.shadowRoot.querySelector(".replay-open").addEventListener("click", async () => {
       if (!this._hass || !this._config?.entity) return;
-      const { openReplay } = await import("./replay-card.js?v=0.1.36");
+      const { openReplay } = await import("./replay-card.js?v=0.1.37");
       openReplay(this._hass, this._config);
     });
     this._measurements = new CardMeasurements(this.shadowRoot);
@@ -1798,11 +1798,22 @@ class FloreSolarisCardEditor extends HTMLElement {
         summary { cursor: pointer; color: var(--primary-color); padding-block: 4px; }
         .angles { display: grid; gap: 8px; margin-block: 6px; }
         .add-tracker { color: var(--primary-color); font-size: 13px; justify-self: start; }
+        .config-upload { display: grid; gap: 6px; border: 1px solid var(--divider-color);
+          border-radius: 6px; padding: 10px; }
+        .config-upload strong { font-size: 13px; }
+        .config-upload small { font-size: 12px; font-weight: 400; }
+        .config-upload output { font-size: 12px; }
         flore-solaris-measurement-editor { border-top: 1px solid var(--divider-color); padding-top: 12px; }
       </style>
       <div class="sources">
         <label>Traqueur<select class="tracker"></select></label>
         <a class="add-tracker" href="/config/integrations/integration/flore_solaris">Ajouter un traqueur par IP</a>
+        <div class="config-upload">
+          <strong>Importer la configuration ESP</strong>
+          <small>Le traqueur est identifié par son ID ESP dans le fichier. Sur l’ESP, règle MQTTRepet à moins de 30 s.</small>
+          <label>Fichier de configuration <input class="esp-config-file" type="file" accept=".txt,text/plain"></label>
+          <output class="esp-config-status" role="status" aria-live="polite"></output>
+        </div>
         <label>Nom du traqueur <input class="name" type="text" maxlength="36" placeholder="Facultatif"></label>
         <div class="angles">
           <label>Panneaux<select class="panel-count"></select></label>
@@ -1849,6 +1860,8 @@ class FloreSolarisCardEditor extends HTMLElement {
     this._terrainVegetation = root.querySelector(".terrain-vegetation");
     this._terrainDistance = root.querySelector(".terrain-distance");
     this._name = root.querySelector(".name");
+    this._espConfigFile = root.querySelector(".esp-config-file");
+    this._espConfigStatus = root.querySelector(".esp-config-status");
     this._panelCount = root.querySelector(".panel-count");
     this._panelLayout = root.querySelector(".panel-layout");
     this._panelCount.append(new Option("Automatique", ""), ...Array.from({ length: 9 }, (_, i) => new Option(i + 1, i + 1)));
@@ -1856,6 +1869,7 @@ class FloreSolarisCardEditor extends HTMLElement {
     this._positionFields = [...root.querySelectorAll("[data-position]")];
     this._measurements = root.querySelector("flore-solaris-measurement-editor");
     this._select.addEventListener("change", () => this._change({ entity: this._select.value }));
+    this._espConfigFile.addEventListener("change", () => this._importESPConfig());
     this._weatherSelect.addEventListener("change", () => this._change({ weather_entity: this._weatherSelect.value }));
     this._structureColor.addEventListener("change", () => this._change({ structure_color: this._structureColor.value }));
     this._landscapeMode.addEventListener("change", () => this._change({ landscape_mode: this._landscapeMode.value }));
@@ -1895,6 +1909,38 @@ class FloreSolarisCardEditor extends HTMLElement {
     this.dispatchEvent(new CustomEvent("config-changed", {
       detail: { config: this._config }, bubbles: true, composed: true,
     }));
+  }
+
+  async _importESPConfig() {
+    const file = this._espConfigFile.files?.[0];
+    if (!file) return;
+    const state = this._hass?.states[this._select.value || configuredEntity(this._hass)];
+    const entryId = state?.attributes?.terrain_entry_id;
+    if (!entryId) {
+      this._espConfigStatus.textContent = "Choisis d’abord un traqueur Flore Solaris.";
+      this._espConfigFile.value = "";
+      return;
+    }
+    if (file.size > 16384) {
+      this._espConfigStatus.textContent = "Fichier trop volumineux (16 Ko maximum).";
+      this._espConfigFile.value = "";
+      return;
+    }
+    this._espConfigStatus.textContent = "Vérification du fichier…";
+    try {
+      const content = await file.text();
+      if (/^(MQTTUser|MQTTPwd|wifi_network_ssid|wifi_network_password|soft_ap_password|HashMotDePasseWeb)=/m.test(content)) {
+        throw new Error("Réexporte le fichier sans identifiants réseau ni mots de passe.");
+      }
+      const result = await this._hass.callApi("POST", `flore_solaris/config/${encodeURIComponent(entryId)}`, {
+        content,
+      });
+      this._espConfigStatus.textContent = `Configuration ${result.version} importée pour l’ESP ${result.esp}.`;
+    } catch (error) {
+      this._espConfigStatus.textContent = error?.body?.message || error?.message || "Import impossible.";
+    } finally {
+      this._espConfigFile.value = "";
+    }
   }
 
   _render() {
@@ -1958,8 +2004,13 @@ class FloreSolarisPanel extends HTMLElement {
         main { box-sizing: border-box; max-width: 1200px; margin: auto; padding: clamp(8px, 2vw, 24px); }
         select { min-height: 40px; max-width: 100%; padding: 4px 8px; border: 1px solid var(--divider-color);
           border-radius: 6px; background: var(--card-background-color); color: var(--primary-text-color); font: inherit; }
+        .config-import { display: inline-block; margin: 0 8px 8px 0; color: var(--primary-color); cursor: pointer; font-size: 13px; }
+        .config-import input { display: none; }
+        .config-import-status { font-size: 12px; }
       </style>
       <main>
+        <label class="config-import">Importer la configuration ESP <input type="file" accept=".txt,text/plain"></label>
+        <output class="config-import-status" role="status" aria-live="polite"></output>
         <flore-solaris-card>
           <ha-menu-button slot="menu"></ha-menu-button>
           <select slot="tracker" aria-label="Traqueur" hidden></select>
@@ -1967,11 +2018,30 @@ class FloreSolarisPanel extends HTMLElement {
       </main>`;
     this._card = this.shadowRoot.querySelector("flore-solaris-card");
     this._select = this.shadowRoot.querySelector("select");
+    this._import = this.shadowRoot.querySelector(".config-import input");
+    this._importStatus = this.shadowRoot.querySelector(".config-import-status");
     this._entity = "";
     this._preferredEntity = "";
     try { this._preferredEntity = localStorage.getItem(PANEL_TRACKER_PREFERENCE) || ""; }
     catch { /* The tracker can still be selected without browser storage. */ }
     this._card.setConfig({ weather_picker: true });
+    this._import.addEventListener("change", async () => {
+      const file = this._import.files?.[0];
+      if (!file) return;
+      try {
+        const entryId = this._hass?.states[this._entity]?.attributes?.terrain_entry_id;
+        if (!entryId) throw new Error("Choisis un traqueur Flore Solaris.");
+        if (file.size > 16384) throw new Error("Fichier trop volumineux.");
+        const content = await file.text();
+        if (/^(MQTTUser|MQTTPwd|wifi_network_ssid|wifi_network_password|soft_ap_password|HashMotDePasseWeb)=/m.test(content)) {
+          throw new Error("Réexporte sans identifiants réseau ni mots de passe.");
+        }
+        const result = await this._hass.callApi("POST", `flore_solaris/config/${encodeURIComponent(entryId)}`, { content });
+        this._importStatus.textContent = `Configuration importée pour l’ESP ${result.esp}.`;
+      } catch (error) {
+        this._importStatus.textContent = error?.body?.message || error?.message || "Import impossible.";
+      } finally { this._import.value = ""; }
+    });
     this._select.addEventListener("change", () => {
       this._preferredEntity = this._select.value;
       this._setTracker(this._preferredEntity);
@@ -1982,6 +2052,7 @@ class FloreSolarisPanel extends HTMLElement {
 
   set hass(hass) {
     this._hass = hass;
+    this.shadowRoot.querySelector(".config-import").hidden = !hass.user?.is_admin;
     const trackers = trackerStates(hass);
     const options = trackers.map((tracker, index) => [
       tracker.entity_id,

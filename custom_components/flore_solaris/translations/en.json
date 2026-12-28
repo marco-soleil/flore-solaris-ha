@@ -245,7 +245,7 @@
     "step": {
       "init": {
         "title": "Configure Flore Solaris",
-        "description": "Choose the source and enter the peak power to set the gauge scale. Automatic mode uses JSY channel 1 when available. Home Assistant meters are measured since sunrise.",
+        "description": "Choose the source and enter the peak power to set the gauge scale. Automatic mode uses JSY channel 1 when available. Home Assistant meters are measured since sunrise. For a Flore Solaris tracker, set MQTTRepet to less than 30 seconds in the ESP MQTT settings.",
         "data": {
           "energy_source": "Reading source",
           "peak_power": "Peak power (channel 1 or single circuit)",

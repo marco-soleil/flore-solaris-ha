@@ -22,6 +22,7 @@ FIELDS = (
     "automatic", "safety", "alarm", "horizontal_active", "vertical_active",
     "tracking_type", "endstops", "wind", "wind_peak", "wind_bearing",
     "temperature", "humidity", "pressure", "historic_weather",
+    "shadow_known", "mqtt_event_c", "mqtt_event_k", "mqtt_event_j",
 )
 
 
@@ -55,7 +56,7 @@ class ReplayView(HomeAssistantView):
         entry_id = state.attributes.get("terrain_entry_id")
         entry = self.hass.config_entries.async_get_entry(entry_id) if entry_id else None
         coordinator = entry.runtime_data if entry else None
-        if isinstance(coordinator, TrackerCoordinator):
+        if isinstance(coordinator, TrackerCoordinator) and not entry.data.get("esp_config"):
             delta = (datetime.now(timezone.utc).date() - selected).days
             if 0 <= delta <= 2:
                 try:
@@ -117,9 +118,12 @@ class ReplayView(HomeAssistantView):
             if not start <= instant.astimezone(tz) < end:
                 continue
             minute = int(instant.timestamp() // 60)
-            if minute == previous_minute:
-                rows[-1] = [int(instant.timestamp()), {key: item.attributes.get(key) for key in FIELDS}]
+            attrs = {key: item.attributes.get(key) for key in FIELDS}
+            has_event = any(attrs.get(key) for key in ("mqtt_event_c", "mqtt_event_k", "mqtt_event_j"))
+            previous_has_event = rows and any(rows[-1][1].get(key) for key in ("mqtt_event_c", "mqtt_event_k", "mqtt_event_j"))
+            if minute == previous_minute and not has_event and not previous_has_event:
+                rows[-1] = [int(instant.timestamp()), attrs]
             else:
-                rows.append([int(instant.timestamp()), {key: item.attributes.get(key) for key in FIELDS}])
+                rows.append([int(instant.timestamp()), attrs])
                 previous_minute = minute
         return rows

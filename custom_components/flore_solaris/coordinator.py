@@ -1,7 +1,8 @@
 """Poll each tracker once, regardless of the number of open dashboards."""
 
-from asyncio import Task
+from asyncio import Task, TimerHandle, get_running_loop
 from datetime import timedelta
+import json
 import logging
 from time import monotonic, time
 from typing import Any
@@ -10,9 +11,10 @@ from urllib.parse import urlsplit
 from aiohttp import CookieJar
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
+from homeassistant.components import mqtt
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
-from homeassistant.exceptions import ConfigEntryAuthFailed
+from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
 from homeassistant.helpers.aiohttp_client import async_create_clientsession
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
@@ -20,6 +22,8 @@ from .api import TrackerAuthError, TrackerClient, TrackerError, _number, normali
 from .const import CONFIG_REFRESH_SECONDS, DOMAIN, POLL_SECONDS
 from .energy import EnergyReader, resolve_energy_entities
 from .entity_tracker import EntityTrackerCoordinator
+from .esp_config import configuration_from_export
+from .mqtt_state import mqtt_snapshot
 from .telemetry import (
     actuator_position, cabinet_severity, cloud_readings, diagnostic_targets,
     optimized_cloud_active, parse_information, solar_details,
@@ -50,7 +54,7 @@ class TrackerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             LOGGER,
             name=DOMAIN,
             config_entry=entry,
-            update_interval=timedelta(seconds=POLL_SECONDS),
+            update_interval=None if entry.data.get("esp_config") else timedelta(seconds=POLL_SECONDS),
             always_update=False,
         )
         self.client = client
@@ -71,6 +75,110 @@ class TrackerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._cloud_diagnostic_task: Task[None] | None = None
         entry.async_on_unload(self._cancel_cloud_diagnostic)
         self._battery_low_since: float | None = None
+        self._mqtt_binding_task: Task | None = None
+        self._mqtt_unsubs = []
+        self._mqtt_state_topic: str | None = None
+        self._mqtt_power_started = False
+        self._mqtt_stale_handle: TimerHandle | None = None
+        if imported := entry.data.get("esp_config"):
+            self.configuration = configuration_from_export(imported)
+            entry.async_on_unload(self._stop_mqtt)
+
+    async def async_start_mqtt(self) -> None:
+        """Find this ESP by its ID in MQTT discovery, then subscribe to its state."""
+        if not await mqtt.async_wait_for_mqtt_client(self.hass):
+            raise ConfigEntryNotReady("MQTT indisponible")
+        self._mqtt_unsubs.append(await mqtt.async_subscribe(
+            self.hass, "homeassistant/+/+/config", self._mqtt_discovery,
+        ))
+        # L'ESP renvoie ses fiches discovery quand HA annonce « online ».
+        await mqtt.async_publish(self.hass, "homeassistant/status", "online", retain=False)
+
+    @callback
+    def _mqtt_discovery(self, message: mqtt.ReceiveMessage) -> None:
+        try:
+            config = json.loads(message.payload)
+        except (ValueError, TypeError):
+            return
+        if not isinstance(config, dict):
+            return
+        device = config.get("device")
+        ids = device.get("ids", ()) if isinstance(device, dict) else ()
+        if not isinstance(ids, list) or not any(
+            isinstance(value, str) and value.lower() == self.config_entry.data["esp_config"]["esp"]
+            for value in ids
+        ):
+            return
+        topic = config.get("stat_t")
+        if not isinstance(topic, str) or not topic.startswith("homeassistant/") or not topic.endswith("_state"):
+            return
+        if topic == self._mqtt_state_topic or self._mqtt_binding_task is not None:
+            return
+        self._mqtt_binding_task = self.hass.async_create_task(
+            self._bind_mqtt_state(topic, config.get("availability_topic")),
+        )
+
+    async def _bind_mqtt_state(self, topic: str, availability: str | None) -> None:
+        try:
+            self._mqtt_unsubs.append(await mqtt.async_subscribe(self.hass, topic, self._mqtt_message))
+            if isinstance(availability, str) and availability:
+                self._mqtt_unsubs.append(await mqtt.async_subscribe(self.hass, availability, self._mqtt_availability))
+            self._mqtt_state_topic = topic
+            if not self._mqtt_power_started:
+                name = topic[len("homeassistant/"):-len("_state")]
+                if name:
+                    from .production_push import start_production_push
+                    start_production_push(self.hass, self.config_entry, self.client, f"{name}/PuissanceW")
+                    self._mqtt_power_started = True
+        finally:
+            self._mqtt_binding_task = None
+
+    @callback
+    def _mqtt_message(self, message: mqtt.ReceiveMessage) -> None:
+        try:
+            assert self.configuration is not None
+            snapshot, live = mqtt_snapshot(message.payload, *self.configuration)
+        except (TrackerError, ValueError) as err:
+            LOGGER.warning("Trame MQTT ignorée pour %s : %s", self.config_entry.title, err)
+            return
+        now = monotonic()
+        sensors = self.configuration[1]
+        if self.data is not None:
+            for key in ("brightness", "shadow_known"):
+                if snapshot.get(key) is None:
+                    snapshot[key] = self.data.get(key)
+        cabinet_alerts = self._cabinet_alerts(snapshot, sensors, now)
+        snapshot["cabinet_alerts"] = cabinet_alerts
+        snapshot["cabinet_severity"] = cabinet_severity(cabinet_alerts, snapshot["information"])
+        entity_ids = resolve_energy_entities(self._registry, self._options)
+        self.async_set_updated_data({
+            **snapshot,
+            "address": urlsplit(self.client.address).netloc,
+            "received_at": int(time()), "position_valid": True,
+            "energy": self._energy.read(entity_ids, live, sensors),
+        })
+        if self._mqtt_stale_handle is not None:
+            self._mqtt_stale_handle.cancel()
+        self._mqtt_stale_handle = get_running_loop().call_later(65, self._mqtt_stale)
+
+    @callback
+    def _mqtt_stale(self) -> None:
+        if self.data is not None and self.data.get("position_valid"):
+            self.async_set_updated_data({**self.data, "position_valid": False})
+
+    @callback
+    def _mqtt_availability(self, message: mqtt.ReceiveMessage) -> None:
+        if message.payload == "offline" and self.data is not None:
+            self.async_set_updated_data({**self.data, "position_valid": False})
+
+    @callback
+    def _stop_mqtt(self) -> None:
+        if self._mqtt_binding_task is not None:
+            self._mqtt_binding_task.cancel()
+        if self._mqtt_stale_handle is not None:
+            self._mqtt_stale_handle.cancel()
+        while self._mqtt_unsubs:
+            self._mqtt_unsubs.pop()()
 
     async def _read_solar(self, live: dict[str, Any], now: float) -> None:
         if _number(live.get("CalculsCoordSoleil_OK")):
@@ -144,10 +252,15 @@ class TrackerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     async def _async_update_data(self) -> dict[str, Any]:
         try:
-            refresh = self.configuration is None or monotonic() >= self.next_config_refresh
+            if self.config_entry.data.get("esp_config"):
+                raise UpdateFailed("Les données de ce traqueur arrivent uniquement par MQTT")
+            imported = self.config_entry.data.get("esp_config")
+            refresh = self.configuration is None or (not imported and monotonic() >= self.next_config_refresh)
             if refresh:
                 try:
-                    self.configuration = await self.client.read_configuration()
+                    self.configuration = (
+                        configuration_from_export(imported) if imported else await self.client.read_configuration()
+                    )
                     self.next_config_refresh = monotonic() + CONFIG_REFRESH_SECONDS
                 except TrackerAuthError:
                     raise

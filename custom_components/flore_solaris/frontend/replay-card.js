@@ -110,11 +110,17 @@ function prepare(payload, fallback, day, zone) {
   const rows = (payload.rows || []).filter(([ts, attrs]) => Number.isFinite(attrs?.tracker_azimuth) && Number.isFinite(attrs?.tracker_elevation))
     .map(([ts, attrs]) => [ts, { ...fallback, ...attrs }]);
   const alerts = [];
-  let prior = "";
+  let prior = "", priorJournal = "";
   for (const [ts, attrs] of rows) {
     const message = String(attrs.message || "").trim();
     if (message && message !== prior) alerts.push({ ts, label: message, color: Number(attrs.message_color) === 1 ? "#ef6158" : "#e5a152" });
     prior = message;
+    const journal = String(attrs.mqtt_event_j || "");
+    if (journal && journal !== priorJournal) {
+      const text = journal.replace(/^\d\d\/\d\d\/\d{4}\s+\d\d:\d\d:\d\d\s+-\s+/, "");
+      alerts.push({ ts, ...savedMessage(text) });
+    }
+    priorJournal = journal;
   }
   return { source: "ha", day, rows, alerts, start: rows[0]?.[0], end: rows.at(-1)?.[0],
     position: payload.position };

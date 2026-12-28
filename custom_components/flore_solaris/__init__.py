@@ -12,6 +12,7 @@ from homeassistant.helpers.typing import ConfigType
 from homeassistant.util.hass_dict import HassKey
 
 from .const import CONF_ADDRESS, CONF_ENTITIES, DOMAIN, FRONTEND_PATH
+from .config_upload import ESPConfigUploadView
 from .coordinator import TrackerConfigEntry, TrackerCoordinator, create_client
 from .entity_tracker import EntityTrackerCoordinator
 from .production_push import start_production_push, stop_production_push
@@ -19,7 +20,7 @@ from .terrain import TerrainView
 from .replay import ReplayView
 
 PLATFORMS = [Platform.SENSOR]
-FRONTEND_MODULE = f"{FRONTEND_PATH}/flore-solaris-card.js?v=0.1.36"
+FRONTEND_MODULE = f"{FRONTEND_PATH}/flore-solaris-card.js?v=0.1.37"
 LOADED_ENTRIES: HassKey[set[str]] = HassKey(f"{DOMAIN}_loaded_entries")
 
 
@@ -29,6 +30,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     await hass.http.async_register_static_paths([StaticPathConfig(FRONTEND_PATH, folder, False)])
     hass.http.register_view(TerrainView(hass))
     hass.http.register_view(ReplayView(hass))
+    hass.http.register_view(ESPConfigUploadView(hass))
     frontend.add_extra_js_url(hass, FRONTEND_MODULE)
     hass.data[LOADED_ENTRIES] = set()
     return True
@@ -44,8 +46,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: TrackerConfigEntry) -> b
     else:
         client = create_client(hass, entry.data[CONF_ADDRESS], entry.data.get(CONF_PASSWORD, ""))
         coordinator = TrackerCoordinator(hass, entry, client)
-        await coordinator.async_config_entry_first_refresh()
-        start_production_push(hass, entry, client)  # sans JSY : W des capteurs HA vers le traqueur
+        if entry.data.get("esp_config"):
+            await coordinator.async_start_mqtt()
+        else:
+            await coordinator.async_config_entry_first_refresh()
+            start_production_push(hass, entry, client)  # ancien parcours HTTP
     entry.runtime_data = coordinator
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
 

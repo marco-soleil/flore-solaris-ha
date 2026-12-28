@@ -29,28 +29,32 @@ HA_STATUS_TOPIC = "homeassistant/status"
 ACTIVE_PUSHES: HassKey[dict[str, ProductionPush]] = HassKey(f"{DOMAIN}_production_pushes")
 
 
-def start_production_push(hass: HomeAssistant, entry: TrackerConfigEntry, client: TrackerClient) -> None:
+def start_production_push(hass: HomeAssistant, entry: TrackerConfigEntry, client: TrackerClient,
+                          topic: str | None = None) -> None:
     """Envoie les W des capteurs du canal 1 si la source HA peut servir sans JSY."""
     if entry.options.get(CONF_ENERGY_SOURCE, "auto") not in ("auto", "entities") or not entry.options.get(CONF_POWER_ENTITIES):
         return
-    entry.async_create_background_task(hass, _async_run(hass, entry, client), "flore_solaris_production_push")
+    entry.async_create_background_task(hass, _async_run(hass, entry, client, topic), "flore_solaris_production_push")
 
 
-async def _async_run(hass: HomeAssistant, entry: TrackerConfigEntry, client: TrackerClient) -> None:
+async def _async_run(hass: HomeAssistant, entry: TrackerConfigEntry, client: TrackerClient,
+                     topic: str | None) -> None:
     if not await mqtt.async_wait_for_mqtt_client(hass):
         LOGGER.info("MQTT non disponible : les W de production ne sont pas envoyés au traqueur")
         return
-    try:
-        mqtt_name = (await client.read_mqtt_name()).strip()
-    except TrackerError as err:
-        LOGGER.warning("Nom MQTT du traqueur illisible, W de production non envoyés : %s", err)
-        return
-    if not mqtt_name:
-        LOGGER.warning("Le traqueur n'a pas de nom MQTT, W de production non envoyés")
-        return
+    if topic is None:
+        try:
+            mqtt_name = (await client.read_mqtt_name()).strip()
+        except TrackerError as err:
+            LOGGER.warning("Nom MQTT du traqueur illisible, W de production non envoyés : %s", err)
+            return
+        if not mqtt_name:
+            LOGGER.warning("Le traqueur n'a pas de nom MQTT, W de production non envoyés")
+            return
+        topic = f"{mqtt_name}/PuissanceW"
     registry = er.async_get(hass)
     references = entry.options.get(CONF_POWER_ENTITIES, ())
-    push = ProductionPush(hass, f"{mqtt_name}/PuissanceW", [er.async_resolve_entity_id(registry, ref) for ref in references])
+    push = ProductionPush(hass, topic, [er.async_resolve_entity_id(registry, ref) for ref in references])
     entry.async_on_unload(push.async_stop)
     hass.data.setdefault(ACTIVE_PUSHES, {})[entry.entry_id] = push
     await push.async_start()
