@@ -1,6 +1,6 @@
 """Démo « En live chez Marcos » : renvoie au site chaque message MQTT du traqueur (option, désactivée par défaut).
 
-Format convenu avec le site : POST HTTPS en JSON, clé dans « Authorization: Bearer », 2xx = reçu.
+Format convenu avec le site : POST HTTPS en JSON, clé dans « Authorization: Bearer », 2xx = reçu, 400 = refusé (jeté).
 - {"type": "etat", "esp", "recu", "message"} : message MQTT d'état tel que reçu (texte brut).
 - {"type": "config", "esp", "recu", "J", "D", "F", "reglages"} : au démarrage (option activée, fichier réimporté)
   et à chaque nouveau jour UTC ; J = minuit UTC, D / F = début / fin de la courbe en s après J.
@@ -71,7 +71,8 @@ class LiveSite:
                 try:
                     async with self._session.post(self._url, json=self._queue[0], headers=self._headers,
                                                   timeout=TIMEOUT) as response:
-                        received = 200 <= response.status < 300
+                        # 400 = message refusé par le site, inutile de le renvoyer : jeté, l'envoi continue
+                        received = 200 <= response.status < 300 or response.status == 400
                         status = response.status
                 except (ClientError, TimeoutError) as err:
                     received, status = False, type(err).__name__

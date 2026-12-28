@@ -65,7 +65,7 @@ Dans la page **Flore Solaris**, un administrateur peut choisir **Importer la con
 
 Avec la configuration ESP importée, **Rejouer la journée** utilise les points envoyés par le traqueur sur MQTT, comme le film du traqueur : courbe de lumière, positions, W, ombre et journal, y compris les points rattrapés après une coupure. Les heures des points sont calculées comme sur le traqueur, avec la latitude, la longitude et l'altitude du fichier. Un jour sans ces points, le film utilise l'historique de Home Assistant.
 
-Dans les options du traqueur, la section **Envoi au site « En live chez Marcos »** (désactivée par défaut, visible avec la configuration ESP importée) envoie chaque message MQTT du traqueur au site, avec l'ID de l'ESP et l'heure de réception. Renseigne l'**Adresse de réception** en https:// et la **Clé secrète**. Si le site ne répond pas, Home Assistant garde les points, bilans et lignes du journal et les renvoie dans l'ordre.
+Dans les options du traqueur, la section **Envoi au site « En live chez Marcos »** (désactivée par défaut, visible avec la configuration ESP importée) envoie chaque message MQTT du traqueur au site, avec l'ID de l'ESP et l'heure de réception. Renseigne l'**Adresse de réception** en https:// et la **Clé secrète**. Si le site ne répond pas, Home Assistant garde les points, bilans et lignes du journal et les renvoie dans l'ordre. Un message refusé par le site est abandonné, l'envoi continue avec le suivant.
 
 Sous **Détails du traqueur → Afficher les cartouches**, coche les blocs à afficher dans la scène. La case **Production** masque ou réaffiche les jauges, y compris si elles ont été déplacées sous le paysage faute de place. Ce choix est mémorisé par le navigateur pour chaque traqueur.
 
