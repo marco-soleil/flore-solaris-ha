@@ -55,17 +55,20 @@ class ReplayView(HomeAssistantView):
         entry_id = state.attributes.get("terrain_entry_id")
         entry = self.hass.config_entries.async_get_entry(entry_id) if entry_id else None
         coordinator = entry.runtime_data if entry else None
+        extra = {}  # réglages joints aussi à l'historique HA : états et butées comme le film de l'ESP
         if isinstance(coordinator, TrackerCoordinator):
             motors, sensors = coordinator.configuration or ({}, {})
             config = {
                 "motors": {key: motors.get(key) for key in ("TypeDeSuivi", "FdcTypeH", "FdcTypeV", "ChoixPos_PourGarage")},
                 "sensors": {key: sensors.get(key) for key in (
                     "latitude", "longitude", "JSY_Libelles", "OptimProdDesactivee",
-                    "DureeDepuisPositionNuage", "OptimConfig", "TypeCapteurSolaire",
+                    "DureeDepuisPositionNuage", "OptimConfig", "TypeCapteurSolaire", "Altitude_site_m",
                 )},
             }
+            extra = dict(config)
             if imported := entry.data.get("esp_config"):
                 # Fichier de config importé : le film est rebâti avec les points reçus par MQTT, comme sur l'ESP.
+                extra["static"] = _film_static(imported["settings"], int(datetime.combine(selected, time.min, timezone.utc).timestamp()))
                 film = _mqtt_film(rows or [], imported["settings"], selected)
                 if film:
                     return self.json({"source": "tracker", "day": day, **film, **config, "history_rows": rows})
@@ -95,7 +98,7 @@ class ReplayView(HomeAssistantView):
         if rows is None:
             return self.json_message("Historique HA indisponible", status_code=503)
         sensors = coordinator.configuration[1] if isinstance(coordinator, TrackerCoordinator) and coordinator.configuration else {}
-        return self.json({"source": "ha", "day": day, "rows": rows,
+        return self.json({"source": "ha", "day": day, "rows": rows, **extra,
                           "position": {"latitude": sensors.get("latitude"), "longitude": sensors.get("longitude")}})
 
     async def _history_rows(self, entity_id: str, selected: date, tz: ZoneInfo) -> list | None:
@@ -170,6 +173,11 @@ def _mqtt_film(rows: list, settings: dict, selected: date) -> dict | None:
     }
     if selected != datetime.now(timezone.utc).date():
         film["J"] = midnight  # jour terminé ; sans J, la carte arrête le film à l'heure actuelle
+    return {"samples": film, "static": _film_static(settings, midnight), "messages": "|".join(journal)}
+
+
+def _film_static(settings: dict, midnight: int) -> dict:
+    """Limites, durées des vérins et seuil de lumière du fichier de config, comme data_sun_static.json."""
     if settings.get("AxesCombines") == "1":
         azimuths = [float(v) for v in settings.get("CoinAzimut", "0").split(",")]
         elevations = [float(v) for v in settings.get("CoinElevation", "0").split(",")]
@@ -177,6 +185,7 @@ def _mqtt_film(rows: list, settings: dict, selected: date) -> dict | None:
     else:
         limits = tuple(float(settings.get(key, 0)) for key in ("LimiteBasse", "LimiteHaute", "LimiteGauche", "LimiteDroite"))
     static = dict(zip(("LimiteBasse", "LimiteHaute", "LimiteEst", "LimiteOuest"), map(round, limits)))
-    static |= {"DATE_UTC": midnight, "DureeHoriz": settings.get("DureeHoriz"), "DureeVerti": settings.get("DureeVerti")}
-    return {"samples": film, "static": static, "messages": "|".join(journal)}
+    static |= {"DATE_UTC": midnight, "DureeHoriz": settings.get("DureeHoriz"), "DureeVerti": settings.get("DureeVerti"),
+               "SeuilLum": settings.get("SeuilLumNuage")}  # firmware : SeuilLum = SeuilLumNuage (data_sun_static.json)
+    return static
 

@@ -11,12 +11,13 @@ import { placeOverlay } from "./overlay-layout.js?v=0.1.27";
 
 const format = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 2 });
 const energyFormat = new Intl.NumberFormat("fr-FR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const replayEnergyFormat = new Intl.NumberFormat("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }); // Replay : 2 décimales, comme le film de l'ESP
 const integerFormat = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 0 });
 const displayAngle = value => Number.isFinite(value) ? `${format.format(value)}°` : "—";
 const isTracker = state => state?.attributes?.flore_solaris === true;
 const trackerStates = hass => Object.values(hass?.states ?? {}).filter(isTracker);
 const configuredEntity = hass => Object.values(hass?.states ?? {}).find(isTracker)?.entity_id;
-const CARD_VERSION = "0.1.39";
+const CARD_VERSION = "0.1.40";
 function terrainNearBuffer(close) {
   const { size, step_m: step, altitudes_m: heights } = close;
   const at = (x, y) => {
@@ -759,7 +760,7 @@ class FloreSolarisCard extends HTMLElement {
     this.attachShadow({ mode: "open" }).append(template.content.cloneNode(true));
     this.shadowRoot.querySelector(".replay-open").addEventListener("click", async () => {
       if (!this._hass || !this._config?.entity) return;
-      const { openReplay } = await import("./replay-card.js?v=0.1.39");
+      const { openReplay } = await import("./replay-card.js?v=0.1.40");
       openReplay(this._hass, this._config);
     });
     this._measurements = new CardMeasurements(this.shadowRoot);
@@ -1352,7 +1353,7 @@ class FloreSolarisCard extends HTMLElement {
         for (const attribute of ["role", "aria-valuemax", "aria-valuenow", "aria-valuetext"]) meter.removeAttribute(attribute);
       }
       const dailyEnergy = energy.daily && Number.isFinite(energy.energy)
-        ? `${energyFormat.format(energy.energy)} kWh` : "—";
+        ? `${(this._config?.replay_mode ? replayEnergyFormat : energyFormat).format(energy.energy)} kWh` : "—";
       screen.querySelector(".energy-value").textContent = dailyEnergy;
       const row = this._compactRows[index];
       const rowLabel = row.querySelector("b");
