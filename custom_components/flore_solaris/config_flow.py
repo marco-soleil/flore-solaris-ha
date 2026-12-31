@@ -357,7 +357,7 @@ class FloreSolarisOptionsFlow(config_entries.OptionsFlowWithReload):
                           **user_input.get("weather_readings", {}), **user_input.get("commands", {}),
                           **user_input.get("live_site", {})}
             environment_fields = (
-                "forecast_source", "wind_source", "wind_bearing_source", "wind_peak_source",
+                "forecast_source", "wind_source", "wind_peak_source",
                 "weather_display", "wind_position", "wind_bearing_position", "wind_peak_position",
                 "weather_position", "auto_switch", "safety_switch",
                 "landscape_mode", "terrain_vegetation", "terrain_distance",
@@ -417,7 +417,7 @@ class FloreSolarisOptionsFlow(config_entries.OptionsFlowWithReload):
             suggested.update({field: options[field] for field in (
                 CONF_PEAK_POWER, CONF_PEAK_POWER_2, CONF_ENERGY_NAME, CONF_ENERGY_NAME_2,
                 CONF_PRODUCTION_LAYOUT, CONF_TOTAL_NAME,
-                "forecast_source", "wind_source", "wind_bearing_source", "wind_peak_source",
+                "forecast_source", "wind_source", "wind_peak_source",
                 "weather_display", "wind_position", "wind_bearing_position", "wind_peak_position",
                 "weather_position", "auto_switch", "safety_switch",
                 "landscape_mode", "terrain_vegetation", "terrain_distance",
@@ -488,9 +488,6 @@ class FloreSolarisOptionsFlow(config_entries.OptionsFlowWithReload):
             }),
             probatio.Required("wind_position", default="footer"): SelectSelector({
                 "options": ["scene", "footer"], "translation_key": "wind_position", "mode": "dropdown",
-            }),
-            probatio.Required("wind_bearing_source", default="tracker"): SelectSelector({
-                "options": source_options, "translation_key": "wind_bearing_source", "mode": "dropdown",
             }),
             probatio.Required("wind_bearing_position", default="with_wind"): SelectSelector({
                 "options": detail_positions, "translation_key": "wind_bearing_position", "mode": "dropdown",

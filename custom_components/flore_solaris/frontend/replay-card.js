@@ -192,15 +192,15 @@ const style = `
   .film-rec{display:inline-block;width:10px;height:10px;border-radius:50%;background:#ff5a4f;opacity:.55;vertical-align:-1px}
   .film-direct-actif .film-rec{opacity:1;animation:film-pulse 1.2s ease-in-out infinite}
   @keyframes film-pulse{0%,100%{box-shadow:0 0 0 0 #ff5a4f99}50%{box-shadow:0 0 0 5px #ff5a4f00;opacity:.6}}
-  .film-piste{position:relative;flex:1 1 200px;min-width:0;height:60px;margin-bottom:16px}
+  .film-piste{--piste:100px;position:relative;flex:1 1 200px;min-width:0;height:var(--piste);margin-bottom:16px}
   .film-piste svg{position:absolute;inset:0;width:100%;height:100%;border-radius:4px}
   .film-piste input{position:absolute;inset:0;width:100%;height:100%;margin:0;background:transparent;-webkit-appearance:none;appearance:none;cursor:pointer}
-  .film-piste input::-webkit-slider-runnable-track{height:60px;background:transparent}
-  .film-piste input::-webkit-slider-thumb{-webkit-appearance:none;width:4px;height:60px;background:#ff5a4f;box-shadow:0 0 0 1px #0b1118}
-  .film-piste input::-moz-range-track{height:60px;background:transparent}
-  .film-piste input::-moz-range-thumb{width:4px;height:60px;border:0;border-radius:0;background:#ff5a4f}
+  .film-piste input::-webkit-slider-runnable-track{height:var(--piste);background:transparent}
+  .film-piste input::-webkit-slider-thumb{-webkit-appearance:none;width:4px;height:var(--piste);background:#ff5a4f;box-shadow:0 0 0 1px #0b1118}
+  .film-piste input::-moz-range-track{height:var(--piste);background:transparent}
+  .film-piste input::-moz-range-thumb{width:4px;height:var(--piste);border:0;border-radius:0;background:#ff5a4f}
   .film-heures,.film-meteo{position:absolute;left:0;right:0;height:16px;font-size:11px;color:#9fb0ba}
-  .film-heures{top:62px}.film-meteo{top:-19px;font-size:13px}
+  .film-heures{top:calc(var(--piste) + 2px)}.film-meteo{top:-19px;font-size:13px}
   .film-heures span,.film-meteo span{position:absolute;transform:translateX(-50%)}
   .film-meteo span{opacity:.45}.film-meteo .film-meteo-ici{opacity:1;transform:translateX(-50%) scale(1.35)}
   .film-bilan{padding:4px 0 6px}
@@ -234,6 +234,7 @@ const style = `
   .live3d-views button[aria-pressed="true"]{background:#274643}
   .film-deplier{width:100%;padding:0;font-size:13px;line-height:22px;color:#cfd9de;border-top:1px solid #ffffff17}
   .film-journal.ouverte{max-height:none;overflow:visible}
+  @media(max-width:600px){.film-journal:not(.ouverte){max-height:100px}} /* téléphone : liste pliée à 3 lignes, la ligne en cours reste visible ; « Tout voir » l'ouvre */
   .film-place{display:none;margin-left:auto;padding:2px 6px;color:#cfd9de}.film-place svg{width:18px;height:18px;vertical-align:middle}
   :host(.film-large) .shell{width:100vw;height:100dvh;max-height:none;border-radius:0} /* Large : toute la largeur, comme le film de l'ESP */
   @media(min-width:900px){ /* Large sur ordinateur : la liste à droite sur toute la hauteur, ou dessous au choix */
@@ -247,8 +248,15 @@ const style = `
   }
   .film-jours-liste{display:none;-webkit-appearance:none;appearance:none;border:0;border-radius:0;font-size:13px;padding:3px 17px 3px 4px;color:#fff;box-shadow:inset 0 -2px #4CAF50;cursor:pointer;background:#26323e url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M0 0h10L5 6z' fill='%23fff'/%3E%3C/svg%3E") no-repeat right 5px center/8px 5px}
   @media(max-width:600px){.film-jours{display:none}.film-jours-liste{display:inline-block}} /* téléphone : jour choisi dans une liste, comme le film de l'ESP */
+  .film-jours-plus{border:0;border-left:1px solid #ffffff2a;background:#131d28;color:#cfd9de;font:inherit;padding:3px 6px;cursor:pointer}.film-jours-plus.film-v-actif{background:#26323e;color:#fff;box-shadow:inset 0 -2px #4CAF50}
   :host(.jours-liste) .film-jours{display:none}:host(.jours-liste) .film-jours-liste{display:inline-block} /* les 10 jours ne tiennent pas sur la ligne : la même liste */
   @media(max-width:600px){.shell{padding:6px 8px;border-radius:0}.film-fmot,.film-ico{display:none}.film-bande{font-size:11px;line-height:15px;min-height:15px}}
+  /* page en direct : le film sous la 3D de la carte, sans titre ni 3D à lui ; détails du traqueur entre le bilan et le journal */
+  :host(.integre){position:static;inset:auto;z-index:auto;display:block;place-items:normal;background:none} /* place-items du Replay : centrerait et rétrécirait le film */
+  :host(.integre) .shell{width:auto;max-height:none;overflow:visible;background:none;border:0;border-radius:0;box-shadow:none;padding:0 10px}
+  :host(.integre) .film-titre,:host(.integre) .film-bande,:host(.integre) .scene,:host(.integre) [data-plein="large"]{display:none!important}
+  :host(.integre) .film-reglages-menu{flex-direction:column;align-items:stretch;min-width:190px}
+  .film-canaux{display:contents}.film-spot{display:none}:host(.integre) .film-spot{display:inline-block}
   @media(max-width:400px){.film-titre{font-size:19px;gap:6px}.film-ciel{font-size:12px}.film-mot,.film-atm-pres{display:none}.film-atm{margin-left:5px}.film-heure{padding:2px 5px 3px}.film-heure strong{font-size:19px}.film-journal{font-size:13px}}
 `;
 
@@ -266,11 +274,11 @@ class FloreSolarisReplay extends HTMLElement {
       <div class="film-bandeau"><span class="film-vitesses film-jours"></span><select class="film-jours-liste" aria-label="Jour"></select><div class="live3d-tools">
         <details class="live3d-camera film-reglages" hidden>
           <summary title="Production affichée"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg></summary>
-          <div class="live3d-views film-canaux"></div>
+          <div class="live3d-views film-reglages-menu"><span class="film-canaux"></span><slot name="cartouches"></slot></div>
         </details>
         <details class="live3d-camera">
           <summary title="Caméra"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="5" width="18" height="14" rx="3"/><circle cx="12" cy="12" r="3.5"/></svg></summary>
-          <div class="live3d-views film-vues"><button type="button" data-view="front" aria-pressed="false">Face</button><button type="button" data-view="home" aria-pressed="true">0</button><button type="button" data-view="rear" aria-pressed="false">Dos</button><button type="button" data-tilt="-4">↓</button><button type="button" data-tilt="4">↑</button></div>
+          <div class="live3d-views film-vues"><button type="button" data-view="front" aria-pressed="false">Face</button><button type="button" data-view="home" aria-pressed="true">0</button><button type="button" data-view="rear" aria-pressed="false">Dos</button><button type="button" data-tilt="-4">↓</button><button type="button" data-tilt="4">↑</button><button type="button" class="film-spot" title="Spot">💡</button></div>
         </details>
         <details class="live3d-camera film-plein-menu">
           <summary title="Grand écran"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg></summary>
@@ -283,7 +291,7 @@ class FloreSolarisReplay extends HTMLElement {
         <div class="film-piste"><div class="film-meteo"></div><svg class="film-courbe" preserveAspectRatio="none" aria-hidden="true"></svg>
           <input type="range" class="film-curseur" min="0" max="1" step="1" value="0" aria-label="Minute"><div class="film-heures"></div></div>
       </div>
-      <section class="film-bilan"><div class="film-barre"></div><div class="film-bilan-texte"></div></section>
+      <section class="film-bilan"><div class="film-barre"></div><div class="film-bilan-texte"></div></section><slot name="details"></slot>
       <div class="film-liste"><div class="film-filtre"><span class="film-vitesses">${FILTRE}</span><button type="button" class="film-place" title="Liste à droite ou sous la 3D"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"/><path class="film-place-v" d="M15 4v16"/><path class="film-place-h" d="M3 14h18" style="display:none"/></svg></button></div>
       <ul class="film-journal"></ul><button type="button" class="film-deplier">▾ Tout voir</button></div><p class="film-message"></p>
     </main>`;
@@ -305,6 +313,7 @@ class FloreSolarisReplay extends HTMLElement {
     // boutons sous la 3D, comme le film de l'ESP : caméra (boutons de la carte 3D), grand écran, production affichée
     this.$(".film-vues").onclick = e => {
       const b = e.target.closest("button"), carte = this.card?.shadowRoot; if (!b || !carte) return;
+      if (b.classList.contains("film-spot")) { carte.querySelector(".spot-toggle")?.click(); b.setAttribute("aria-pressed", carte.querySelector(".spot-toggle")?.getAttribute("aria-pressed") || "false"); return; } // page en direct : spot de la carte
       carte.querySelector(b.dataset.view ? `[data-view="${b.dataset.view}"]` : `[data-tilt="${b.dataset.tilt}"]`)?.click();
       this.$(".film-vues").querySelectorAll("[data-view]").forEach(x => x.setAttribute("aria-pressed", carte.querySelector(`[data-view="${x.dataset.view}"]`)?.getAttribute("aria-pressed") || "false"));
     };
@@ -314,9 +323,10 @@ class FloreSolarisReplay extends HTMLElement {
       const b = e.target.closest("button"); if (!b) return; this.$(".film-plein-menu").open = false;
       if (b.dataset.plein === "large") { if (document.fullscreenElement) { document.exitFullscreen().catch(() => {}); large(true); } else large(!this.classList.contains("film-large")); }
       else if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+      else if (this.integre) this.card.requestFullscreen?.().catch(() => {}); // page en direct : la carte entière, 3D comprise
       else { large(true); this.requestFullscreen().catch(() => {}); }
     };
-    this._plein = () => this.$('[data-plein="ecran"]').setAttribute("aria-pressed", String(document.fullscreenElement === this));
+    this._plein = () => this.$('[data-plein="ecran"]').setAttribute("aria-pressed", String(!!document.fullscreenElement && document.fullscreenElement === (this.integre ? this.card : this)));
     large(localStorage.getItem(CLE_LARGE) === "1");
     const place = d => { this.classList.toggle("liste-dessous", d); this.$(".film-place-v").style.display = d ? "none" : ""; this.$(".film-place-h").style.display = d ? "" : "none"; }; // ordinateur, Large : liste à droite ou dessous, retenu
     place(localStorage.getItem(CLE_LISTE) === "dessous");
@@ -324,26 +334,30 @@ class FloreSolarisReplay extends HTMLElement {
     this.$(".film-deplier").onclick = () => { const o = this.$(".film-journal").classList.toggle("ouverte"); this.$(".film-deplier").textContent = o ? "▴ Réduire" : "▾ Tout voir"; };
     this.canaux = JSON.parse(localStorage.getItem(CLE_CANAUX) || "[true,true]"); // canaux affichés : les deux, un seul ou aucun
     this.$(".film-canaux").onclick = e => { const b = e.target.closest("button[data-c]"); if (!b) return; const c = Number(b.dataset.c); this.canaux[c] = !this.canaux[c]; localStorage.setItem(CLE_CANAUX, JSON.stringify(this.canaux)); b.setAttribute("aria-pressed", String(this.canaux[c])); this.lastMinute = null; this.affiche(); };
-    this._key = event => { if (event.key === "Escape") this.remove(); };
+    this._key = event => { if (event.key === "Escape" && !this.integre) this.remove(); };
     this.cache = new Map();
     this.lecture = false; this.direct = false;
     this.choisit(1);
   }
 
-  connectedCallback() { document.addEventListener("keydown", this._key); document.addEventListener("fullscreenchange", this._plein); }
+  connectedCallback() { document.addEventListener("keydown", this._key); document.addEventListener("fullscreenchange", this._plein); if (this.direct) this.passeEnDirect(true); } // retour sur la page : le direct reprend
   disconnectedCallback() { document.removeEventListener("keydown", this._key); document.removeEventListener("fullscreenchange", this._plein); cancelAnimationFrame(this.frame); clearInterval(this.minuterie); }
 
   choisit(k) { this.nv = k; this.vitesse = VITESSES[k][0]; this.$(".film-vitesse").textContent = VITESSES[k][1]; }
 
-  async setup(hass, config) {
-    this.hass = hass; this.config = config; this.entity = config.entity;
+  async setup(hass, config, carte = null) { // carte : celle de la page en direct (film intégré dessous)
+    this.hass = hass; this.config = config; this.entity = config.entity; this.integre = !!carte;
+    this.classList.toggle("integre", this.integre);
     this.original = hass.states[this.entity];
     if (!this.original) { this.$(".film-message").textContent = "Traqueur introuvable."; return; }
     this.zone = hass.config?.time_zone || Intl.DateTimeFormat().resolvedOptions().timeZone;
-    const card = document.createElement("flore-solaris-card");
-    card.setConfig({ ...config, replay_mode: true, weather_picker: false });
-    card.shadowRoot.append(Object.assign(document.createElement("style"), { textContent: "ha-card>header,ha-card>footer>:not(.production-overflow),.tracker-controls,.replay-open,.tracker-details,.local-weather,.weather-tracker{display:none!important}"
-      + "ha-card>footer:not(:has(.production-overflow .production-screens:not([hidden]))){display:none!important}" // production sans place dans la scène : sous le paysage, comme le film de l'ESP
+    const card = carte || document.createElement("flore-solaris-card");
+    if (!carte) card.setConfig({ ...config, replay_mode: true, weather_picker: false });
+    card.shadowRoot.append(Object.assign(document.createElement("style"), { textContent: (carte
+      ? ".replay-open,.local-weather,.weather-tracker{display:none!important}:host(:fullscreen){overflow:auto;background:#1a2538}"
+        + ".film-heure{position:absolute;top:6px;left:6px;z-index:3;padding:4px 8px 5px;background:#122126eb;border:1px solid #d5edf152;border-radius:8px;color:#e7f2ee;pointer-events:none}.film-heure strong{display:block;font-size:26px;line-height:1;font-variant-numeric:tabular-nums}" // heure du film sur la 3D, comme le traqueur // page en direct : météo du moment sur la ligne du film, plus de bouton Replay
+      : "ha-card>header,ha-card>footer>:not(.production-overflow),.tracker-controls,.replay-open,.tracker-details,.local-weather,.weather-tracker{display:none!important}"
+      + "ha-card>footer:not(:has(.production-overflow .production-screens:not([hidden]))){display:none!important}") // production sans place dans la scène : sous le paysage, comme le film de l'ESP
       + ".stage .marker span{width:15px;height:15px;line-height:12px;padding:0;box-sizing:border-box;border-radius:50%;border:1.5px solid #ffbd82;text-align:center;color:#ffbd82;background:#000a;font-size:9px;font-weight:700}.stage .marker span.film-plein{background:#ffbd82;color:#3a2418}" // butées : lettre ronde du film de l'ESP, pleine = fin de course câblée ou Hall
       + ":host([data-trou]) .tracker-view{opacity:.25}" // pas de relevé : image grisée, comme w3-opacity-max du film de l'ESP
       + ".camera-toggle,.views{display:none!important}" // caméra : boutons sous la 3D, comme le film de l'ESP
@@ -351,33 +365,47 @@ class FloreSolarisReplay extends HTMLElement {
       + ".instruments{width:88px!important}.wind-screen .windsock{width:100%!important}" // cartouches de 88 px, manche à air sur toute la largeur
       + ".energy-screen[data-canal] .energy-channel::before{content:'● '}.energy-screen[data-canal='0'] .energy-channel::before{color:yellow}.energy-screen[data-canal='1'] .energy-channel::before{color:#229fd5}" })); // point de couleur du canal
     card._energyGauges?.forEach((g, c) => { g.dataset.canal = c; });
+    if (carte) { // page en direct : détails du traqueur entre le bilan et le journal, cases des cartouches dans le menu éclair
+      const details = carte.shadowRoot.querySelector(".tracker-details"), cases = carte.shadowRoot.querySelector(".overlay-settings");
+      details.slot = "details"; cases.slot = "cartouches"; this.append(details, cases);
+      const heure = this.$(".film-heure"); carte.shadowRoot.querySelector(".stage").append(heure); this.heure = heure.querySelector(".time"); // heure en haut à gauche de la 3D
+      this.card = card; return this.jours();
+    }
     card._refreshForecast = () => {};
     this.$(".scene").append(card); this.card = card;
+    return this.jours();
+  }
+
+  async jours() { // les 10 jours, depuis aujourd'hui
     const parts = new Intl.DateTimeFormat("en-US", { timeZone: this.zone, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date());
     const localDate = Object.fromEntries(parts.map(part => [part.type, part.value]));
     const noon = Date.UTC(+localDate.year, +localDate.month - 1, +localDate.day, 12);
     this.days = Array.from({ length: 10 }, (_, i) => new Date(noon - i * 86400000).toISOString().slice(0, 10));
     const nom = (day, i) => i === 0 ? "Aujourd'hui" : i === 1 ? "Hier" : i === 2 ? "Avant-hier" : `Il y a ${i} jours`; // même langage que le traqueur
-    this.$(".film-jours").innerHTML = this.days.map((day, i) => `<button type="button" data-day="${day}">${nom(day, i)}</button>`).join("");
+    const vus = this.integre ? 3 : this.days.length; // page en direct : 3 boutons puis « Plus… », comme la maquette validée
+    this.$(".film-jours").innerHTML = this.days.slice(0, vus).map((day, i) => `<button type="button" data-day="${day}">${nom(day, i)}</button>`).join("")
+      + (vus < this.days.length ? `<select class="film-jours-plus" aria-label="Autres jours"><option value="">Plus…</option>${this.days.slice(vus).map((day, i) => `<option value="${day}">${nom(day, i + vus)}</option>`).join("")}</select>` : "");
+    const plus = this.$(".film-jours-plus"); if (plus) plus.onchange = event => event.target.value && this.selectDay(event.target.value);
     this.$(".film-jours-liste").innerHTML = this.days.map((day, i) => `<option value="${day}">${nom(day, i)}</option>`).join("");
     this.$(".film-jours").onclick = event => { const button = event.target.closest("button[data-day]"); if (button) this.selectDay(button.dataset.day); };
     this.$(".film-jours-liste").onchange = event => this.selectDay(event.target.value);
     const tient = this.tient = () => { this.classList.remove("jours-liste"); const j = this.$(".film-jours"), c = this.$(".film-ciel"); this.classList.toggle("jours-liste", j.scrollWidth > j.clientWidth || c.scrollWidth > c.clientWidth); };
-    new ResizeObserver(tient).observe(this.$(".shell"));
-    await this.selectDay(this.days[0], true);
+    if (!this.suit) (this.suit = new ResizeObserver(tient)).observe(this.$(".shell")); // une seule fois, même au changement de jour
+    await this.selectDay(this.days[0], !this.integre); // page en direct : aujourd'hui en direct tout de suite
   }
 
-  async selectDay(day, ouverture = false) {
-    if (this.direct) this.passeEnDirect(false);
+  async selectDay(day, ouverture = false, garde = false) { // garde : relecture d'aujourd'hui sans quitter le direct
+    if (this.direct && !garde) this.passeEnDirect(false);
     this.lecture = false; this.$(".film-lire").textContent = "▶";
-    this.day = day; this.$(".film-message").textContent = "Lecture des relevés…";
+    this.day = day; if (!garde) this.$(".film-message").textContent = "Lecture des relevés…";
     this.$(".film-jours").querySelectorAll("button").forEach(b => b.classList.toggle("film-v-actif", b.dataset.day === day));
     this.$(".film-jours-liste").value = day;
+    const plus = this.$(".film-jours-plus"); if (plus) { plus.value = this.days.indexOf(day) >= 3 ? day : ""; plus.classList.toggle("film-v-actif", !!plus.value); }
     try {
       let payload = this.cache.get(day);
       if (!payload) {
         payload = await this.hass.callApi("GET", `flore_solaris/replay/${encodeURIComponent(this.entity)}/${day}`);
-        this.cache.set(day, payload);
+        this.cache.set(day, payload); if (day === this.days[0]) this.charge = Date.now();
       }
       if (this.day !== day) return;
       const data = payload.source === "tracker" ? parseTracker({ ...payload, day }, this.zone, this.days[0]) : parseHistory({ ...payload, day }, this.days[0]);
@@ -397,7 +425,7 @@ class FloreSolarisReplay extends HTMLElement {
       this.ciel = ""; this.cielHtml = null; this.lastMinute = null; this.choisie = null;
       this.construit();
       const noms = this.minutes[0].w.map((_, c) => escapeText(data.names[c] || "Canal " + (c + 1))); // éclair : un bouton par canal, caché sans production
-      this.$(".film-reglages").hidden = !this.minutes.some(m => m.w.some(x => x > 0));
+      this.$(".film-reglages").hidden = !this.integre && !this.minutes.some(m => m.w.some(x => x > 0)); // page en direct : toujours, pour les cases des cartouches
       this.$(".film-canaux").innerHTML = noms.map((n, c) => `<button type="button" data-c="${c}" aria-pressed="${this.canaux[c] !== false}">${n}</button>`).join("");
       const lever = this.minutes.find(m => m.sel > 0);
       this.t = Math.max(data.m0 * 60, lever ? lever.s - 600 : data.m0 * 60); // 10 min avant le lever
@@ -479,7 +507,8 @@ class FloreSolarisReplay extends HTMLElement {
   // piste : hachures = à plat, gris = ombre connue, courbe de lumière réelle, W ; l'avenir reste vide
   dessinePiste() {
     const d = this.data, minutes = this.minutes, W = 1000, H = 60, x = i => i * W / d.nb;
-    const svg = this.$(".film-courbe"), vmax = Math.max(1, ...minutes.map(m => m.v || 0));
+    const avecLum = minutes.some(m => m.v !== null), seuilLum = Number(d.stat?.SeuilLum) || 0, seuil = m => m.sel > 0 && avecLum ? seuilLum * UNITE_LUM * meinel(m.sel) : 0; // seuil nuage selon la hauteur du soleil, comme le film du traqueur
+    const svg = this.$(".film-courbe"), vmax = Math.max(1, ...minutes.map(m => Math.max(m.v || 0, seuil(m)))); // jour gris : le seuil reste dans la piste
     svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
     let fond = `<rect x="0" y="0" width="${W}" height="${H}" fill="#0b1118"/>`, debutBande = 0;
     for (let i = 1; i <= minutes.length; i++) {
@@ -487,7 +516,7 @@ class FloreSolarisReplay extends HTMLElement {
       if (i === minutes.length || minutes[i].etat !== m.etat || minutes[i].ombre !== m.ombre) {
         const r = `x="${x(debutBande)}" width="${x(i) - x(debutBande) + 0.5}"`;
         fond += `<rect ${r} y="0" height="${H}" fill="${m.etat === "nuit" ? "#ffeb3b" : m.etat === "plat" ? "#2196F3" : m.etat === "decale" ? "#607d8b" : "#0b1118"}" fill-opacity="${m.etat === "nuit" || m.etat === "plat" ? .22 : m.etat === "decale" ? .35 : 1}"/>`;
-        if (m.etat === "plat") fond += `<rect ${r} y="0" height="${H}" fill="url(#Hach)"/>`;
+        if (m.etat === "plat") fond += `<rect ${r} y="${H - 6}" height="6" fill="url(#Hach)"/>`; // à plat : voile bleu + hachures en bas, comme le traqueur
         if (m.etat === "trou") fond += `<rect ${r} y="0" height="${H}" fill="url(#HachTrou)"/>`;
         if (m.ombre) fond += `<rect ${r} y="0" height="${H}" fill="#546e7a" fill-opacity=".5"/>`;
         debutBande = i;
@@ -500,8 +529,10 @@ class FloreSolarisReplay extends HTMLElement {
     });
     const courbeW = minutes[0].w.map((_, c) => { const max = Math.max(1, ...minutes.map(m => m.w[c])); return max <= 1 ? "" : `<polyline points="${minutes.map((m, i) => `${x(i).toFixed(1)},${(H - 2 - (H - 6) * m.w[c] / max).toFixed(1)}`).join(" ")}" fill="none" stroke="${COUL_CANAL[c] || COUL_CANAL[0]}" stroke-width="1" vector-effect="non-scaling-stroke"/>`; }).join("");
     const marques = this.messages().map(({ s, c }) => { const xi = x(s / 60 - d.m0).toFixed(1); return `<line x1="${xi}" x2="${xi}" y1="0" y2="${H}" stroke="${c}" stroke-width="1.5" vector-effect="non-scaling-stroke"/><line x1="${xi}" x2="${xi}" y1="0" y2="8" stroke="${c}" stroke-width="5" vector-effect="non-scaling-stroke"/>`; }).join("");
+    const p = minutes.map((m, i) => seuil(m) ? `${x(i).toFixed(1)},${(H - 2 - (H - 6) * seuil(m) / vmax).toFixed(1)}` : "").filter(Boolean);
+    const ligneSeuil = p.length > 1 ? `<polyline points="${p.join(" ")}" fill="none" stroke="#ff7961" stroke-width="1.8" stroke-dasharray="5 3" vector-effect="non-scaling-stroke"/>` : ""; // ligne du seuil, pointillé rouge
     svg.innerHTML = `<defs><pattern id="Hach" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="1.6" height="5" fill="#2196F3"/></pattern>`
-      + `<pattern id="HachTrou" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)"><rect width="1.6" height="5" fill="#9e9e9e"/></pattern></defs>` + fond + courbe + courbeW + marques;
+      + `<pattern id="HachTrou" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)"><rect width="1.6" height="5" fill="#9e9e9e"/></pattern></defs>` + fond + courbe + ligneSeuil + courbeW + marques;
     let heures = "", icones = ""; const dh = this.$(".film-meteo").clientWidth * 60 / d.nb < 24 ? 2 : 1; // moins de 24 px par heure : une icône toutes les 2 h
     for (let i = 0; i < d.nb; i++) {
       const s = (d.m0 + i) * 60, h = clock(s, this.zone);
@@ -562,7 +593,7 @@ class FloreSolarisReplay extends HTMLElement {
     const t = this.t, i = borne(Math.floor(t / 60) - d.m0, 0, this.minutes.length - 1), m = this.minutes[i], w = this.meteoA(t);
     const live = this.direct ? document.querySelector("home-assistant")?.hass || this.hass : null; // direct : état réel du traqueur, reçu par MQTT
     this.$(".film-curseur").value = String(this.direct ? borne(Math.floor(t / 60) - d.m0, 0, d.nb - 1) : i);
-    this.$(".time").textContent = clock(t, this.zone);
+    (this.heure ??= this.$(".time")).textContent = clock(t, this.zone);
     this.$(".film-direct").classList.toggle("film-direct-actif", this.direct);
     { // bande du haut : couleur et texte de l'accueil (garage jaune, nuage bleu, alerte rouge) ; rien pendant le suivi
       const la = live?.states[this.entity]?.attributes, kl = Number(la?.message_color);
@@ -594,7 +625,7 @@ class FloreSolarisReplay extends HTMLElement {
     if (html !== this.cielHtml) { this.cielHtml = html; this.$(".film-ciel").innerHTML = html; this.tient(); } // réécrit seulement quand ça change ; jours en liste si la ligne ne tient plus
     this.$(".film-ciel").classList.toggle("film-estime", !w);
     this.$(".film-meteo").querySelectorAll("span").forEach(e => e.classList.toggle("film-meteo-ici", t >= +e.dataset.s && t < +e.dataset.f)); // icône de l'heure affichée
-    if (live) { this.card.hass = live; this.lastMinute = null; this.card.removeAttribute("data-trou"); }
+    if (live) { this.pousse(live); this.lastMinute = null; this.card.removeAttribute("data-trou"); }
     else {
       const p = this.pose(t), [sAz, sEl] = this.soleil(t); // soleil calculé à chaque image : mouvement fluide
       const brut = d.avecW ? { label: d.names[0], power: m.w[0], energy: m.wh[0] / 1000, daily: true, peak_power: this.echelle[0] } : attrs.energy || null; // W et kWh depuis le début de la courbe
@@ -604,7 +635,7 @@ class FloreSolarisReplay extends HTMLElement {
       this.card._energyGauges?.forEach((g, k) => { g.dataset.canal = rangs[k] ?? k; }); // point de couleur : celui du canal montré
       const source = this.original.attributes;
       const shown = { flore_solaris: true, tracking_type: d.combine ? "combined" : source.tracking_type,
-        display_options: { ...source.display_options, wind_source: "tracker", wind_bearing_source: "tracker",
+        display_options: { ...source.display_options, wind_source: "tracker",
           wind_peak_source: "tracker", weather_display: "tracker", wind_position: "scene", weather_position: "wind" },
         terrain_entry_id: source.terrain_entry_id, address: source.address, position_valid: true,
         tracker_azimuth: p.az, tracker_elevation: p.el, sun_azimuth: sAz, sun_elevation: sEl,
@@ -613,7 +644,7 @@ class FloreSolarisReplay extends HTMLElement {
         energy, received_at: Date.now() / 1000 };
       const minute = Math.floor(t / 60);
       if (minute !== this.lastMinute) { // une fois par minute : toute la carte
-        this.card.hass = { ...this.hass, states: { [this.entity]: { ...this.original, state: "Suivi", attributes: shown } }, callService: async () => { throw new Error("Lecture seule"); } };
+        this.pousse({ ...this.hass, states: { [this.entity]: { ...this.original, state: "Suivi", attributes: shown } }, callService: async () => { throw new Error("Lecture seule"); } });
         this.lastMinute = minute;
       } else if (this.card._scene) this.card._scene.setPose(shown, this.card._sceneConfig || {}); // entre deux : la position seule
       this.card.toggleAttribute("data-trou", m.etat === "trou"); // pas de relevé : image grisée, le reste visible
@@ -633,10 +664,18 @@ class FloreSolarisReplay extends HTMLElement {
     if (!this.data || this.data.passe && oui) return;
     this.direct = oui;
     clearInterval(this.minuterie);
-    if (oui) { this.lecture = false; this.$(".film-lire").textContent = "▶"; this.minuterie = setInterval(() => this.affiche(), 2000); }
+    if (oui) { this.lecture = false; this.$(".film-lire").textContent = "▶"; this.minuterie = setInterval(() => this.integre && Date.now() - this.charge > 300000 ? this.recharge() : this.affiche(), 2000); } // page en direct : piste d'aujourd'hui relue toutes les 5 min
     else { this.lastMinute = null; this.ciel = ""; }
     this.affiche();
   }
+
+  recharge() { // page en direct : relevés d'aujourd'hui relus ; nouveau jour : liste des jours refaite
+    this.charge = Date.now(); this.cache.delete(this.days[0]);
+    const auj = new Intl.DateTimeFormat("en-CA", { timeZone: this.zone }).format(new Date());
+    if (auj !== this.days[0]) { this.cache.clear(); this.jours(); } else this.selectDay(this.days[0], false, true);
+  }
+
+  pousse(hass) { this.card._filmPush = true; this.card.hass = hass; this.card._filmPush = false; } // la carte prend l'état du film, pas celui de HA
 
   lire() {
     if (!this.minutes) return;
@@ -660,6 +699,13 @@ class FloreSolarisReplay extends HTMLElement {
 }
 
 if (!customElements.get("flore-solaris-replay")) customElements.define("flore-solaris-replay", FloreSolarisReplay);
+
+export function filmEnDirect(hass, config, carte) { // page en direct : le film sous la 3D de la carte
+  const film = document.createElement("flore-solaris-replay");
+  carte.shadowRoot.querySelector(".stage").after(film);
+  film.setup(hass, config, carte);
+  return film;
+}
 
 export function openReplay(hass, config) {
   document.querySelector("flore-solaris-replay")?.remove();

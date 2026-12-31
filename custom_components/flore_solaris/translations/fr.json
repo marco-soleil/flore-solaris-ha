@@ -92,12 +92,6 @@
         "summary": "Sous les prévisions"
       }
     },
-    "wind_bearing_source": {
-      "options": {
-        "tracker": "Traqueur",
-        "weather": "Météo sélectionnée"
-      }
-    },
     "wind_peak_source": {
       "options": {
         "tracker": "Traqueur · maximum mesuré",
@@ -303,7 +297,6 @@
             "data": {
               "wind_source": "Source de la vitesse du vent",
               "wind_position": "Emplacement de la vitesse du vent",
-              "wind_bearing_source": "Source de la direction du vent",
               "wind_bearing_position": "Emplacement de la direction du vent",
               "wind_peak_source": "Source du maximum du jour",
               "wind_peak_position": "Emplacement du maximum du jour"

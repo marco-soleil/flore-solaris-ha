@@ -17,7 +17,7 @@ const displayAngle = value => Number.isFinite(value) ? `${format.format(value)}�
 const isTracker = state => state?.attributes?.flore_solaris === true;
 const trackerStates = hass => Object.values(hass?.states ?? {}).filter(isTracker);
 const configuredEntity = hass => Object.values(hass?.states ?? {}).find(isTracker)?.entity_id;
-const CARD_VERSION = "0.1.40";
+const CARD_VERSION = "0.1.41";
 function terrainNearBuffer(close) {
   const { size, step_m: step, altitudes_m: heights } = close;
   const at = (x, y) => {
@@ -760,7 +760,7 @@ class FloreSolarisCard extends HTMLElement {
     this.attachShadow({ mode: "open" }).append(template.content.cloneNode(true));
     this.shadowRoot.querySelector(".replay-open").addEventListener("click", async () => {
       if (!this._hass || !this._config?.entity) return;
-      const { openReplay } = await import("./replay-card.js?v=0.1.40");
+      const { openReplay } = await import("./replay-card.js?v=0.1.41");
       openReplay(this._hass, this._config);
     });
     this._measurements = new CardMeasurements(this.shadowRoot);
@@ -949,8 +949,16 @@ class FloreSolarisCard extends HTMLElement {
   }
 
   set hass(hass) {
+    if (this._film && !this._filmPush) { // page en direct = film : HA met à jour le film ; la 3D suit HA seulement en direct
+      this._film.hass = hass;
+      if (this._film.data && !this._film.direct) return;
+    }
     this._hass = hass;
     this._render();
+    if (!this._filmLance && !this._config?.replay_mode && this._config?.entity && hass.states[this._config.entity]) {
+      this._filmLance = true; // une seule fois
+      import("./replay-card.js?v=0.1.41").then(({ filmEnDirect }) => { this._film = filmEnDirect(hass, this._config, this); });
+    }
   }
 
   connectedCallback() {
@@ -1244,11 +1252,10 @@ class FloreSolarisCard extends HTMLElement {
     const root = this.shadowRoot;
     const options = this._displayOptions ?? {};
     const speedFromWeather = options.wind_source === "weather";
-    const bearingFromWeather = (options.wind_bearing_source || options.wind_source) === "weather";
     const peakFromWeather = (options.wind_peak_source || options.wind_source) === "weather";
     const windSpeed = speedFromWeather ? weather?.windKmh : attributes?.wind;
     const speed = Number.isFinite(windSpeed) && windSpeed >= 0 ? windSpeed : 0;
-    const bearing = bearingFromWeather ? weather?.windBearing : attributes?.wind_bearing;
+    const bearing = attributes?.wind_bearing ?? weather?.windBearing; // l'ESP ne donne jamais la direction : météo locale ; le Replay fournit celle de l'heure rejouée
     const peak = peakFromWeather ? this._forecast?.gustPeakKmh : attributes?.wind_peak;
     this._wind = {
       speed, peak, peakLabel: peakFromWeather ? "Rafale prévue" : "Max",

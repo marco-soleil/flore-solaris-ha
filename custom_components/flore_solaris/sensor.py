@@ -76,7 +76,7 @@ class FloreSolarisSensor(CoordinatorEntity[TrackerCoordinator | EntityTrackerCoo
     def extra_state_attributes(self) -> dict[str, Any]:
         options = self.coordinator.config_entry.options
         display = {key: options.get(key) for key in (
-            "forecast_source", "wind_source", "wind_bearing_source", "wind_peak_source",
+            "forecast_source", "wind_source", "wind_peak_source",
             "weather_display", "wind_position", "wind_bearing_position", "wind_peak_position",
             "weather_position", "landscape_mode", "terrain_vegetation", "terrain_distance",
             "panel_count", "panel_layout", "structure_color_rgb",

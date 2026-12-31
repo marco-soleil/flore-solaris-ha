@@ -92,12 +92,6 @@
         "summary": "Below forecast"
       }
     },
-    "wind_bearing_source": {
-      "options": {
-        "tracker": "Tracker",
-        "weather": "Selected weather"
-      }
-    },
     "wind_peak_source": {
       "options": {
         "tracker": "Tracker · measured maximum",
@@ -303,7 +297,6 @@
             "data": {
               "wind_source": "Wind speed source",
               "wind_position": "Wind speed placement",
-              "wind_bearing_source": "Wind direction source",
               "wind_bearing_position": "Wind direction placement",
               "wind_peak_source": "Daily maximum source",
               "wind_peak_position": "Daily maximum placement"

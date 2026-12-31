@@ -67,6 +67,8 @@ Avec la configuration ESP importée, **Rejouer la journée** utilise les points 
 
 Le Replay a le même aspect que celui du traqueur : heure, boussole, vent et production dans le paysage, puis sous la 3D les jours, l'éclair (canaux affichés), la caméra (Face, 0, Dos, ↓, ↑) et le grand écran (Large, Plein écran). Les jours vont d'Aujourd'hui à « Il y a 9 jours » ; si la ligne est trop courte, ils passent dans une liste. « Tout voir » déplie le journal.
 
+La carte en direct est le film du traqueur : la 3D, puis les jours (Aujourd'hui, Hier, Avant-hier et « Plus… » ; une liste sur téléphone), la piste de la journée qui avance toute seule, le bilan, les détails du traqueur et le journal. Sur la piste, la ligne rouge en tirets est le seuil de lumière du mode nuage ; les hachures en bas marquent « À plat ». La direction du vent vient toujours de la météo locale (entité météo de HA ou Open-Meteo) : le traqueur ne la donne pas.
+
 Dans les options du traqueur, la section **Envoi au site « En live chez Marcos »** (désactivée par défaut, visible avec la configuration ESP importée) envoie chaque message MQTT du traqueur au site, avec l'ID de l'ESP et l'heure de réception. Renseigne l'**Adresse de réception** en https:// et la **Clé secrète**. Si le site ne répond pas, Home Assistant garde les points, bilans et lignes du journal et les renvoie dans l'ordre. Un message refusé par le site est abandonné, l'envoi continue avec le suivant.
 
 Sous **Détails du traqueur → Afficher les cartouches**, coche les blocs à afficher dans la scène. La case **Production** masque ou réaffiche les jauges, y compris si elles ont été déplacées sous le paysage faute de place. Ce choix est mémorisé par le navigateur pour chaque traqueur.
