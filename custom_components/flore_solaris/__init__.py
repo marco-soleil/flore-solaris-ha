@@ -18,10 +18,10 @@ from .entity_tracker import EntityTrackerCoordinator
 from .live_site import LiveSite
 from .production_push import start_production_push, stop_production_push
 from .terrain import TerrainView
-from .replay import ReplayView
+from .replay import ReplayDaysView, ReplayView, start_archives
 
 PLATFORMS = [Platform.SENSOR]
-FRONTEND_MODULE = f"{FRONTEND_PATH}/flore-solaris-card.js?v=0.1.41"
+FRONTEND_MODULE = f"{FRONTEND_PATH}/flore-solaris-card.js?v=0.1.42"
 LOADED_ENTRIES: HassKey[set[str]] = HassKey(f"{DOMAIN}_loaded_entries")
 
 
@@ -31,6 +31,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     await hass.http.async_register_static_paths([StaticPathConfig(FRONTEND_PATH, folder, False)])
     hass.http.register_view(TerrainView(hass))
     hass.http.register_view(ReplayView(hass))
+    hass.http.register_view(ReplayDaysView(hass))
     hass.http.register_view(ESPConfigUploadView(hass))
     frontend.add_extra_js_url(hass, FRONTEND_MODULE)
     hass.data[LOADED_ENTRIES] = set()
@@ -51,6 +52,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: TrackerConfigEntry) -> b
             if entry.options.get("site_send") and entry.options.get("site_url"):
                 coordinator.live_site = LiveSite(hass, entry, entry.options["site_url"], entry.options.get("site_key", ""))
             await coordinator.async_start_mqtt()
+            start_archives(hass, entry)
         else:
             await coordinator.async_config_entry_first_refresh()
             start_production_push(hass, entry, client)  # ancien parcours HTTP

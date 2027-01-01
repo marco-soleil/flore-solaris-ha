@@ -326,7 +326,25 @@
             "data_description": {
               "site_send": "Désactivé par défaut. Chaque message du traqueur part vers le site, avec l'ID de l'ESP et l'heure de réception."
             }
+          },
+          "replay": {
+            "name": "Replay",
+            "description": "Disque de Home Assistant : **{libre} libres** sur {taille}.\nArchives du Replay : **{archives}** ({jours} jours gardés).",
+            "data": {
+              "replay_months": "Durée gardée pour le Replay"
+            },
+            "data_description": {
+              "replay_months": "De 1 mois à 10 ans (120 mois). Rien n'est ajouté à la base de données de Home Assistant."
+            }
           }
+        }
+      },
+      "replay_confirm": {
+        "title": "Confirmer",
+        "description": "Tu gardes **{duree}** de Replay : environ **{poids}**, soit **{part}** de la place libre.\n\n{avis}\n\nLes jours au-delà de cette durée sont effacés la nuit suivante.",
+        "menu_options": {
+          "replay_save": "Valider",
+          "init": "Retour"
         }
       }
     },

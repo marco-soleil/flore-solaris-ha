@@ -326,7 +326,25 @@
             "data_description": {
               "site_send": "Off by default. Every tracker message is sent to the website with the ESP ID and reception time."
             }
+          },
+          "replay": {
+            "name": "Replay",
+            "description": "Home Assistant disk: **{libre} free** of {taille}.\nReplay archives: **{archives}** ({jours} days kept).",
+            "data": {
+              "replay_months": "Replay retention"
+            },
+            "data_description": {
+              "replay_months": "From 1 month to 10 years (120 months). Nothing is added to the Home Assistant database."
+            }
           }
+        }
+      },
+      "replay_confirm": {
+        "title": "Confirm",
+        "description": "You keep **{duree}** of Replay: about **{poids}**, i.e. **{part}** of the free space.\n\n{avis}\n\nDays beyond this period are deleted the following night.",
+        "menu_options": {
+          "replay_save": "Confirm",
+          "init": "Back"
         }
       }
     },

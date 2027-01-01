@@ -155,11 +155,16 @@ async function loadQuarterWeather(position) { // météo en ligne au quart d'heu
     past_days: "10", forecast_days: "1", timezone: "GMT", timeformat: "unixtime" });
   const response = await fetch(`https://api.open-meteo.com/v1/forecast?${params}`);
   if (!response.ok) throw new Error(`Open-Meteo ${response.status}`);
-  const z = (await response.json()).minutely_15;
+  return quarts((await response.json()).minutely_15);
+}
+
+function quarts(z) { // minutely_15 d'Open-Meteo, en ligne ou gardé dans l'archive du jour
   if (!Array.isArray(z?.time)) return null;
   return new Map(z.time.map((t, i) => [t, { nuages: z.cloud_cover?.[i], pluie: z.precipitation?.[i], vent: z.wind_speed_10m?.[i], hum: z.relative_humidity_2m?.[i],
     dir: z.wind_direction_10m?.[i], temp: z.temperature_2m?.[i], pres: z.pressure_msl?.[i], code: z.weather_code?.[i], jour: z.is_day?.[i] }]));
 }
+
+function dateCourte(day) { return new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(new Date(`${day}T12:00:00Z`)); }
 
 function clock(timestamp, zone) {
   return new Intl.DateTimeFormat("fr-FR", { timeZone: zone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(timestamp * 1000));
@@ -178,7 +183,7 @@ const style = `
   .scene{position:relative;border-radius:4px;overflow:hidden}.scene flore-solaris-card{display:block}
   .film-heure{position:absolute;top:6px;left:6px;z-index:3;padding:4px 8px 5px;background:#122126eb;border:1px solid #d5edf152;border-radius:8px;color:#e7f2ee;pointer-events:none}
   .film-heure strong{display:block;font-size:26px;line-height:1;font-variant-numeric:tabular-nums}
-  .film-bandeau{display:flex;flex-wrap:nowrap;white-space:nowrap;align-items:center;gap:6px 8px;padding:8px 0;min-height:44.5px;border-bottom:1px solid #ffffff14}
+  .film-bandeau{position:relative;display:flex;flex-wrap:nowrap;white-space:nowrap;align-items:center;gap:6px 8px;padding:8px 0;min-height:44.5px;border-bottom:1px solid #ffffff14}
   .film-vitesses{display:flex;flex:0 1 auto;min-width:0;overflow-x:auto;scrollbar-width:none;font-size:13px;border:1px solid #ffffff2a;border-radius:4px}
   .film-vitesses button{flex:none;padding:3px 8px;color:#cfd9de}.film-vitesses button:hover{background:#26323e;color:#fff}
   .film-vitesses .film-v-actif{background:#26323e;color:#fff;box-shadow:inset 0 -2px #4CAF50}
@@ -248,7 +253,12 @@ const style = `
   }
   .film-jours-liste{display:none;-webkit-appearance:none;appearance:none;border:0;border-radius:0;font-size:13px;padding:3px 17px 3px 4px;color:#fff;box-shadow:inset 0 -2px #4CAF50;cursor:pointer;background:#26323e url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M0 0h10L5 6z' fill='%23fff'/%3E%3C/svg%3E") no-repeat right 5px center/8px 5px}
   @media(max-width:600px){.film-jours{display:none}.film-jours-liste{display:inline-block}} /* téléphone : jour choisi dans une liste, comme le film de l'ESP */
-  .film-jours-plus{border:0;border-left:1px solid #ffffff2a;background:#131d28;color:#cfd9de;font:inherit;padding:3px 6px;cursor:pointer}.film-jours-plus.film-v-actif{background:#26323e;color:#fff;box-shadow:inset 0 -2px #4CAF50}
+  .film-vitesses .film-jours-plus{border-left:1px solid #ffffff2a}
+  .film-cal{position:absolute;top:100%;left:0;z-index:5;width:300px;padding:10px;background:#131d28;border:1px solid #ffffff2a;border-radius:10px;box-shadow:0 10px 30px #000a;font-size:13px;white-space:normal}
+  .film-cal-tete{display:flex;justify-content:space-between;align-items:center;margin:0 0 8px}.film-cal-tete button{padding:0 10px;font-size:16px;color:#cfd9de}.film-cal-tete button:disabled{visibility:hidden}
+  .film-cal-grille{display:grid;grid-template-columns:repeat(7,1fr);gap:3px;text-align:center;font-size:12px}.film-cal-grille b{color:#7d8b96;font-weight:400}
+  .film-cal-grille button,.film-cal-grille i{padding:5px 0;border-radius:4px;font-style:normal;font-size:12px}.film-cal-grille button{background:#26323e;color:#fff}.film-cal-grille button:hover{box-shadow:inset 0 0 0 1px #4CAF50}
+  .film-cal-grille i{color:#4a5560}.film-cal-grille .film-v-actif{background:#4CAF50}
   :host(.jours-liste) .film-jours{display:none}:host(.jours-liste) .film-jours-liste{display:inline-block} /* les 10 jours ne tiennent pas sur la ligne : la même liste */
   @media(max-width:600px){.shell{padding:6px 8px;border-radius:0}.film-fmot,.film-ico{display:none}.film-bande{font-size:11px;line-height:15px;min-height:15px}}
   /* page en direct : le film sous la 3D de la carte, sans titre ni 3D à lui ; détails du traqueur entre le bilan et le journal */
@@ -271,7 +281,7 @@ class FloreSolarisReplay extends HTMLElement {
         Replay<span class="film-mode"></span><button class="film-fermer" type="button" aria-label="Fermer">✕</button></h3>
       <div class="film-bande vide"></div>
       <div class="scene"><div class="film-heure"><strong class="time">--:--</strong></div></div>
-      <div class="film-bandeau"><span class="film-vitesses film-jours"></span><select class="film-jours-liste" aria-label="Jour"></select><div class="live3d-tools">
+      <div class="film-bandeau"><span class="film-vitesses film-jours"></span><select class="film-jours-liste" aria-label="Jour"></select><div class="film-cal" hidden></div><div class="live3d-tools">
         <details class="live3d-camera film-reglages" hidden>
           <summary title="Production affichée"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg></summary>
           <div class="live3d-views film-reglages-menu"><span class="film-canaux"></span><slot name="cartouches"></slot></div>
@@ -334,7 +344,7 @@ class FloreSolarisReplay extends HTMLElement {
     this.$(".film-deplier").onclick = () => { const o = this.$(".film-journal").classList.toggle("ouverte"); this.$(".film-deplier").textContent = o ? "▴ Réduire" : "▾ Tout voir"; };
     this.canaux = JSON.parse(localStorage.getItem(CLE_CANAUX) || "[true,true]"); // canaux affichés : les deux, un seul ou aucun
     this.$(".film-canaux").onclick = e => { const b = e.target.closest("button[data-c]"); if (!b) return; const c = Number(b.dataset.c); this.canaux[c] = !this.canaux[c]; localStorage.setItem(CLE_CANAUX, JSON.stringify(this.canaux)); b.setAttribute("aria-pressed", String(this.canaux[c])); this.lastMinute = null; this.affiche(); };
-    this._key = event => { if (event.key === "Escape" && !this.integre) this.remove(); };
+    this._key = event => { if (event.key !== "Escape") return; const cal = this.$(".film-cal"); if (!cal.hidden) cal.hidden = true; else if (!this.integre) this.remove(); }; // Échap ferme d'abord le calendrier
     this.cache = new Map();
     this.lecture = false; this.direct = false;
     this.choisit(1);
@@ -376,19 +386,22 @@ class FloreSolarisReplay extends HTMLElement {
     return this.jours();
   }
 
-  async jours() { // les 10 jours, depuis aujourd'hui
+  async jours() { // les 10 jours de l'historique HA, puis les jours archivés par l'appli (calendrier)
     const parts = new Intl.DateTimeFormat("en-US", { timeZone: this.zone, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date());
     const localDate = Object.fromEntries(parts.map(part => [part.type, part.value]));
     const noon = Date.UTC(+localDate.year, +localDate.month - 1, +localDate.day, 12);
     this.days = Array.from({ length: 10 }, (_, i) => new Date(noon - i * 86400000).toISOString().slice(0, 10));
     const nom = (day, i) => i === 0 ? "Aujourd'hui" : i === 1 ? "Hier" : i === 2 ? "Avant-hier" : `Il y a ${i} jours`; // même langage que le traqueur
-    const vus = this.integre ? 3 : this.days.length; // page en direct : 3 boutons puis « Plus… », comme la maquette validée
+    const archives = (await this.hass.callApi("GET", `flore_solaris/replay/${encodeURIComponent(this.entity)}`).catch(() => null))?.days || [];
+    this.dispo = new Set([...this.days, ...archives]);
+    const vus = this.vus = this.integre ? 3 : this.days.length; // page en direct : 3 boutons puis « Plus… », comme la maquette validée
+    const autres = this.dispo.size > vus;
     this.$(".film-jours").innerHTML = this.days.slice(0, vus).map((day, i) => `<button type="button" data-day="${day}">${nom(day, i)}</button>`).join("")
-      + (vus < this.days.length ? `<select class="film-jours-plus" aria-label="Autres jours"><option value="">Plus…</option>${this.days.slice(vus).map((day, i) => `<option value="${day}">${nom(day, i + vus)}</option>`).join("")}</select>` : "");
-    const plus = this.$(".film-jours-plus"); if (plus) plus.onchange = event => event.target.value && this.selectDay(event.target.value);
-    this.$(".film-jours-liste").innerHTML = this.days.map((day, i) => `<option value="${day}">${nom(day, i)}</option>`).join("");
-    this.$(".film-jours").onclick = event => { const button = event.target.closest("button[data-day]"); if (button) this.selectDay(button.dataset.day); };
-    this.$(".film-jours-liste").onchange = event => this.selectDay(event.target.value);
+      + (autres ? `<button type="button" class="film-jours-plus">Plus…</button>` : "");
+    this.$(".film-jours-liste").innerHTML = this.days.slice(0, vus).map((day, i) => `<option value="${day}">${nom(day, i)}</option>`).join("")
+      + (autres ? `<option value="autre">Autre jour…</option>` : "");
+    this.$(".film-jours").onclick = event => { const button = event.target.closest("button"); if (button) button.dataset.day ? this.selectDay(button.dataset.day) : this.$(".film-cal").hidden ? this.calendrier() : this.$(".film-cal").hidden = true; }; // « Plus… » ouvre ou ferme
+    this.$(".film-jours-liste").onchange = event => event.target.value === "autre" ? this.calendrier() : this.selectDay(event.target.value);
     const tient = this.tient = () => { this.classList.remove("jours-liste"); const j = this.$(".film-jours"), c = this.$(".film-ciel"); this.classList.toggle("jours-liste", j.scrollWidth > j.clientWidth || c.scrollWidth > c.clientWidth); };
     if (!this.suit) (this.suit = new ResizeObserver(tient)).observe(this.$(".shell")); // une seule fois, même au changement de jour
     await this.selectDay(this.days[0], !this.integre); // page en direct : aujourd'hui en direct tout de suite
@@ -399,8 +412,11 @@ class FloreSolarisReplay extends HTMLElement {
     this.lecture = false; this.$(".film-lire").textContent = "▶";
     this.day = day; if (!garde) this.$(".film-message").textContent = "Lecture des relevés…";
     this.$(".film-jours").querySelectorAll("button").forEach(b => b.classList.toggle("film-v-actif", b.dataset.day === day));
-    this.$(".film-jours-liste").value = day;
-    const plus = this.$(".film-jours-plus"); if (plus) { plus.value = this.days.indexOf(day) >= 3 ? day : ""; plus.classList.toggle("film-v-actif", !!plus.value); }
+    const rang = this.days.indexOf(day), ailleurs = rang < 0 || rang >= this.vus, date = ailleurs ? dateCourte(day) : ""; // jour pris au calendrier : sa date sur « Plus… »
+    const plus = this.$(".film-jours-plus"); if (plus) { plus.textContent = date || "Plus…"; plus.classList.toggle("film-v-actif", ailleurs); }
+    const autre = this.$(".film-jours-liste option[value=autre]"); if (autre) autre.textContent = date || "Autre jour…";
+    this.$(".film-jours-liste").value = ailleurs ? "autre" : day;
+    this.$(".film-cal").hidden = true;
     try {
       let payload = this.cache.get(day);
       if (!payload) {
@@ -415,7 +431,7 @@ class FloreSolarisReplay extends HTMLElement {
         for (const s of [".film-barre", ".film-bilan-texte", ".film-journal", ".film-courbe", ".film-heures", ".film-meteo"]) this.$(s).replaceChildren();
         return;
       }
-      this.data = data;
+      this.data = data; data.quarts = quarts(payload.weather);
       data.m0 = Math.ceil(data.start / 60); data.nb = Math.floor(data.end / 60) - data.m0 + 1;
       this.$(".film-mode").textContent = data.mode;
       this.$(".film-message").textContent = "";
@@ -439,9 +455,24 @@ class FloreSolarisReplay extends HTMLElement {
     } catch (error) { this.$(".film-message").textContent = `Relevés indisponibles : ${error.message || error}`; }
   }
 
+  calendrier(mois = this.day.slice(0, 7)) { // mois « AAAA-MM » : jours gardés cliquables, les autres grisés
+    const cal = this.$(".film-cal"), jours = [...this.dispo].sort(), [a, m] = mois.split("-").map(Number);
+    const premier = new Date(Date.UTC(a, m - 1, 1)), total = new Date(Date.UTC(a, m, 0)).getUTCDate(), decale = (premier.getUTCDay() + 6) % 7;
+    const voisin = n => new Date(Date.UTC(a, m - 1 + n, 1)).toISOString().slice(0, 7);
+    cal.innerHTML = `<div class="film-cal-tete"><button type="button" data-mois="${voisin(-1)}" ${voisin(-1) < jours[0].slice(0, 7) ? "disabled" : ""}>‹</button>`
+      + `<b>${new Intl.DateTimeFormat("fr-FR", { month: "long", year: "numeric", timeZone: "UTC" }).format(premier)}</b>`
+      + `<button type="button" data-mois="${voisin(1)}" ${voisin(1) > jours.at(-1).slice(0, 7) ? "disabled" : ""}>›</button></div>`
+      + `<div class="film-cal-grille">${["L", "M", "M", "J", "V", "S", "D"].map(j => `<b>${j}</b>`).join("")}${"<i></i>".repeat(decale)}`
+      + Array.from({ length: total }, (_, i) => { const d = `${mois}-${String(i + 1).padStart(2, "0")}`;
+        return this.dispo.has(d) ? `<button type="button" data-day="${d}" class="${d === this.day ? "film-v-actif" : ""}">${i + 1}</button>` : `<i>${i + 1}</i>`; }).join("") + "</div>";
+    cal.onclick = event => { const b = event.target.closest("button"); if (b?.dataset.mois) this.calendrier(b.dataset.mois); else if (b?.dataset.day) this.selectDay(b.dataset.day); };
+    cal.hidden = false;
+    this.$(".film-jours-liste").value = this.days.indexOf(this.day) >= 0 && this.days.indexOf(this.day) < this.vus ? this.day : "autre";
+  }
+
   maintenant() { return this.data.passe ? this.data.end : Date.now() / 1000; }
   soleil(t) { return solarPosition(this.data.position?.latitude, this.data.position?.longitude, t, this.data.correction); }
-  meteoA(s) { return this.quarts?.get(Math.floor(s / 900) * 900) || null; }
+  meteoA(s) { const q = Math.floor(s / 900) * 900; return this.data?.quarts?.get(q) || this.quarts?.get(q) || null; } // archive du jour d'abord
 
   // minute par minute, comme le film de l'ESP : état, lumière, W, ombre connue
   construit() {

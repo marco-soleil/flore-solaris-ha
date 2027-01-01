@@ -14,6 +14,7 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.selector import BooleanSelector, ColorRGBSelector, EntitySelector, NumberSelector, SelectSelector, TextSelector
 
+from . import archive
 from .api import TrackerAuthError, TrackerError, normalize_address, normalize_snapshot
 from .const import (
     CONF_ADDRESS,
@@ -347,22 +348,24 @@ class FloreSolarisConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 class FloreSolarisOptionsFlow(config_entries.OptionsFlowWithReload):
     """Choose the readings shown in the power and energy instrument."""
 
+    _en_attente: dict | None = None  # options choisies, en attente de la confirmation de la durée du Replay
+
     async def async_step_init(self, user_input=None):
         registry = er.async_get(self.hass)
-        options = self.config_entry.options
+        options = self._en_attente or self.config_entry.options  # « Retour » de la confirmation : garde les choix faits
         errors: dict[str, str] = {}
         if user_input is not None:
             user_input = {**user_input, **user_input.get("second_circuit", {}), **user_input.get("display", {}), **user_input.get("landscape", {}), **user_input.get("appearance", {}), **user_input.get("environment", {}),
                           **user_input.get("forecast", {}), **user_input.get("wind", {}),
                           **user_input.get("weather_readings", {}), **user_input.get("commands", {}),
-                          **user_input.get("live_site", {})}
+                          **user_input.get("live_site", {}), **user_input.get("replay", {})}
             environment_fields = (
                 "forecast_source", "wind_source", "wind_peak_source",
                 "weather_display", "wind_position", "wind_bearing_position", "wind_peak_position",
                 "weather_position", "auto_switch", "safety_switch",
                 "landscape_mode", "terrain_vegetation", "terrain_distance",
                 "panel_count", "panel_layout", "structure_color_rgb",
-                "site_send", "site_url", "site_key",
+                "site_send", "site_url", "site_key", "replay_months",
             )
             selected = {
                 CONF_ENERGY_SOURCE: user_input[CONF_ENERGY_SOURCE],
@@ -404,6 +407,9 @@ class FloreSolarisOptionsFlow(config_entries.OptionsFlowWithReload):
             ):
                 errors["base"] = "live_site"
             if not errors:
+                if selected.get("replay_months", archive.MOIS_DEFAUT) != self.config_entry.options.get("replay_months", archive.MOIS_DEFAUT):
+                    self._en_attente = selected
+                    return await self.async_step_replay_confirm()
                 return self.async_create_entry(title="", data=selected)
             suggested = user_input
         else:
@@ -422,7 +428,7 @@ class FloreSolarisOptionsFlow(config_entries.OptionsFlowWithReload):
                 "weather_position", "auto_switch", "safety_switch",
                 "landscape_mode", "terrain_vegetation", "terrain_distance",
                 "panel_count", "panel_layout", "structure_color_rgb",
-                "site_send", "site_url", "site_key",
+                "site_send", "site_url", "site_key", "replay_months",
             ) if field in options})
 
         mode = ["auto", "jsy_2", "jsy_both", "entities", "none"]
@@ -516,6 +522,13 @@ class FloreSolarisOptionsFlow(config_entries.OptionsFlowWithReload):
             probatio.Optional("site_url"): TextSelector({"type": "url"}),
             probatio.Optional("site_key"): TextSelector({"type": "password"}),
         })
+        replay = probatio.Schema({
+            probatio.Required("replay_months", default=archive.MOIS_DEFAUT): NumberSelector({
+                "min": 1, "max": 120, "step": 1, "mode": "slider", "unit_of_measurement": "mois",
+            }),
+        })
+        esp = bool(self.config_entry.data.get("esp_config"))
+        place = await self.hass.async_add_executor_job(archive.place, self.hass, self.config_entry.entry_id) if esp else None
         schema = probatio.Schema({
             probatio.Required(CONF_ENERGY_SOURCE, default="auto"): SelectSelector({
                 "options": mode, "translation_key": "energy_source",
@@ -550,10 +563,48 @@ class FloreSolarisOptionsFlow(config_entries.OptionsFlowWithReload):
             )} if CONF_ENTITIES not in self.config_entry.data else {}),
             **({probatio.Optional("live_site"): section(
                 self.add_suggested_values_to_schema(live_site, suggested), {"collapsed": True}
-            )} if self.config_entry.data.get("esp_config") else {}),
+            )} if esp else {}),
+            **({probatio.Optional("replay"): section(
+                self.add_suggested_values_to_schema(replay, suggested), {"collapsed": True}
+            )} if esp else {}),
         })
         return self.async_show_form(
             step_id="init",
             data_schema=self.add_suggested_values_to_schema(schema, suggested),
             errors=errors,
+            description_placeholders={
+                "libre": archive.octets(place["libre"]), "taille": archive.octets(place["taille"]),
+                "archives": archive.octets(place["archives"]), "jours": str(place["jours"]),
+            } if place else None,
         )
+
+    async def async_step_replay_confirm(self, user_input=None):
+        """Poids de la durée choisie et sa part de la place libre, avant d'enregistrer."""
+        place = await self.hass.async_add_executor_job(archive.place, self.hass, self.config_entry.entry_id)
+        mois = int(self._en_attente["replay_months"])
+        poids = archive.jours_gardes(mois) * place["par_jour"]
+        if place["libre"] < 1e9:  # moins de 1 Go libre : Home Assistant lui-même est en danger
+            conseil = max(1, min(120, int(place["libre"] * 0.01 / (place["par_jour"] * archive.JOURS_PAR_MOIS))))
+            avis = (f"⚠ Le disque de Home Assistant n'a plus que {archive.octets(place['libre'])} libres. "
+                    "Home Assistant risque de s'arrêter quand il sera plein, avec ou sans le Replay. "
+                    f"Durée conseillée : {_duree(conseil)} ({archive.octets(archive.jours_gardes(conseil) * place['par_jour'])}).")
+        else:
+            avis = f"✓ Place négligeable : le disque garde {archive.octets(place['libre'] - poids)} libres."
+        return self.async_show_menu(
+            step_id="replay_confirm",
+            menu_options=["replay_save", "init"],
+            description_placeholders={
+                "duree": _duree(mois), "poids": archive.octets(poids),
+                "part": f"{poids / place['libre'] * 100:.3g} %".replace(".", ","), "avis": avis,
+            },
+        )
+
+    async def async_step_replay_save(self, user_input=None):
+        return self.async_create_entry(title="", data=self._en_attente)
+
+
+def _duree(mois: int) -> str:
+    """1 mois, 11 mois, 1 an, 2 ans 6 mois."""
+    ans, reste = divmod(mois, 12)
+    texte = f"{ans} an{'s' if ans > 1 else ''}" if ans else ""
+    return f"{texte} {reste} mois".strip() if reste else texte

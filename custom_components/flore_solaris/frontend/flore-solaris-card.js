@@ -17,7 +17,7 @@ const displayAngle = value => Number.isFinite(value) ? `${format.format(value)}Â
 const isTracker = state => state?.attributes?.flore_solaris === true;
 const trackerStates = hass => Object.values(hass?.states ?? {}).filter(isTracker);
 const configuredEntity = hass => Object.values(hass?.states ?? {}).find(isTracker)?.entity_id;
-const CARD_VERSION = "0.1.41";
+const CARD_VERSION = "0.1.42";
 function terrainNearBuffer(close) {
   const { size, step_m: step, altitudes_m: heights } = close;
   const at = (x, y) => {
@@ -760,7 +760,7 @@ class FloreSolarisCard extends HTMLElement {
     this.attachShadow({ mode: "open" }).append(template.content.cloneNode(true));
     this.shadowRoot.querySelector(".replay-open").addEventListener("click", async () => {
       if (!this._hass || !this._config?.entity) return;
-      const { openReplay } = await import("./replay-card.js?v=0.1.41");
+      const { openReplay } = await import("./replay-card.js?v=0.1.42");
       openReplay(this._hass, this._config);
     });
     this._measurements = new CardMeasurements(this.shadowRoot);
@@ -957,7 +957,7 @@ class FloreSolarisCard extends HTMLElement {
     this._render();
     if (!this._filmLance && !this._config?.replay_mode && this._config?.entity && hass.states[this._config.entity]) {
       this._filmLance = true; // une seule fois
-      import("./replay-card.js?v=0.1.41").then(({ filmEnDirect }) => { this._film = filmEnDirect(hass, this._config, this); });
+      import("./replay-card.js?v=0.1.42").then(({ filmEnDirect }) => { this._film = filmEnDirect(hass, this._config, this); });
     }
   }
 
