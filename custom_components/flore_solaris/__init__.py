@@ -21,7 +21,7 @@ from .terrain import TerrainView
 from .replay import ReplayDaysView, ReplayView, start_archives
 
 PLATFORMS = [Platform.SENSOR]
-FRONTEND_MODULE = f"{FRONTEND_PATH}/flore-solaris-card.js?v=0.1.42"
+FRONTEND_MODULE = f"{FRONTEND_PATH}/flore-solaris-card.js?v=0.1.43"
 LOADED_ENTRIES: HassKey[set[str]] = HassKey(f"{DOMAIN}_loaded_entries")
 
 

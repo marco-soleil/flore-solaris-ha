@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from datetime import date, datetime, time, timedelta, timezone
+from functools import partial
 from zoneinfo import ZoneInfo
 
 import aiohttp
@@ -146,8 +147,7 @@ async def history_rows(hass: HomeAssistant, entity_id: str, selected: date, tz: 
     ids = [replay_id or entity_id]
     try:
         history = await recorder.async_add_executor_job(
-            get_significant_states, hass, start, end, ids,
-            significant_changes_only=False,
+            partial(get_significant_states, hass, start, end, ids, significant_changes_only=False)
         )
     except SQLAlchemyError:
         return None
